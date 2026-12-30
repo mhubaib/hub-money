@@ -1,0 +1,310 @@
+package com.hubmoney.app
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import com.hubmoney.app.core.di.appModule
+import com.hubmoney.app.core.navigation.Route
+import com.hubmoney.app.core.theme.HubMoneyTheme
+import com.hubmoney.app.core.ui.LoadingScreen
+import com.hubmoney.app.presentation.accounts.AccountsScreen
+import com.hubmoney.app.presentation.accounts.AccountsViewModel
+import com.hubmoney.app.presentation.auth.AuthEvent
+import com.hubmoney.app.presentation.auth.AuthViewModel
+import com.hubmoney.app.presentation.auth.FirebaseSetupRequiredScreen
+import com.hubmoney.app.presentation.auth.LoginScreen
+import com.hubmoney.app.presentation.auth.RegisterScreen
+import com.hubmoney.app.presentation.categories.CategoriesScreen
+import com.hubmoney.app.presentation.categories.CategoriesViewModel
+import com.hubmoney.app.presentation.dashboard.DashboardScreen
+import com.hubmoney.app.presentation.dashboard.DashboardViewModel
+import com.hubmoney.app.presentation.settings.ExportImportScreen
+import com.hubmoney.app.presentation.settings.SettingsScreen
+import com.hubmoney.app.presentation.settings.SettingsViewModel
+import com.hubmoney.app.presentation.transactions.TransactionFormScreen
+import com.hubmoney.app.presentation.transactions.TransactionListScreen
+import com.hubmoney.app.presentation.transactions.TransactionsViewModel
+import org.koin.compose.KoinApplication
+import org.koin.compose.viewmodel.koinViewModel
+
+private data class BottomNavTab(
+    val route: Route,
+    val label: String,
+    val icon: ImageVector
+)
+
+private val bottomTabs = listOf(
+    BottomNavTab(Route.Dashboard, "Beranda", Icons.Rounded.Dashboard),
+    BottomNavTab(Route.Transactions, "Transaksi", Icons.Rounded.ReceiptLong),
+    BottomNavTab(Route.Accounts, "Akun", Icons.Rounded.AccountBalanceWallet),
+    BottomNavTab(Route.Categories, "Kategori", Icons.Rounded.Category),
+    BottomNavTab(Route.Settings, "Menu", Icons.Rounded.Settings)
+)
+
+@Composable
+fun App(firebaseConfigured: Boolean = true) {
+    HubMoneyTheme {
+        if (!firebaseConfigured) {
+            FirebaseSetupRequiredScreen()
+            return@HubMoneyTheme
+        }
+
+        KoinApplication(application = { modules(appModule) }) {
+            HubMoneyRoot()
+        }
+    }
+}
+
+@Composable
+private fun HubMoneyRoot() {
+    val authViewModel: AuthViewModel = koinViewModel()
+    val authState by authViewModel.uiState.collectAsState()
+
+    if (authState.isCheckingSession) {
+        LoadingScreen("Memeriksa sesi...")
+        return
+    }
+
+    if (authState.currentUser == null) {
+        val authNavController = rememberNavController()
+        NavHost(navController = authNavController, startDestination = Route.Login) {
+            composable<Route.Login> {
+                LoginScreen(
+                    uiState = authState,
+                    onLogin = authViewModel::loginWithEmail,
+                    onGoogleTokens = authViewModel::onGoogleSignInResult,
+                    onForgotPassword = authViewModel::sendPasswordReset,
+                    onNavigateToRegister = {
+                        authViewModel.clearFeedback()
+                        authNavController.navigate(Route.Register)
+                    },
+                    onClearFeedback = authViewModel::clearFeedback
+                )
+            }
+            composable<Route.Register> {
+                RegisterScreen(
+                    uiState = authState,
+                    onRegister = authViewModel::registerWithEmail,
+                    onNavigateToLogin = {
+                        authViewModel.clearFeedback()
+                        authNavController.popBackStack()
+                    },
+                    onClearFeedback = authViewModel::clearFeedback
+                )
+            }
+        }
+    } else {
+        MainShell(authViewModel = authViewModel)
+    }
+}
+
+@Composable
+private fun MainShell(authViewModel: AuthViewModel) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = backStackEntry?.destination
+
+    val dashboardViewModel: DashboardViewModel = koinViewModel()
+    val transactionsViewModel: TransactionsViewModel = koinViewModel()
+    val accountsViewModel: AccountsViewModel = koinViewModel()
+    val categoriesViewModel: CategoriesViewModel = koinViewModel()
+    val settingsViewModel: SettingsViewModel = koinViewModel()
+
+    LaunchedEffect(authViewModel) {
+        authViewModel.events.collect { event ->
+            if (event is AuthEvent.SignedOut) {
+                navController.popBackStack(Route.Dashboard, inclusive = false)
+            }
+        }
+    }
+
+    val showBottomBar = bottomTabs.any { tab ->
+        currentDestination?.hasRoute(tab.route::class) == true
+    }
+
+    Scaffold(
+        bottomBar = {
+            if (showBottomBar) {
+                NavigationBar {
+                    bottomTabs.forEach { tab ->
+                        val selected = currentDestination?.hasRoute(tab.route::class) == true
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = {
+                                navController.navigate(tab.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) }
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(modifier = Modifier.padding(innerPadding)) {
+            NavHost(
+                navController = navController,
+                startDestination = Route.Dashboard
+            ) {
+                composable<Route.Dashboard> {
+                    val state by dashboardViewModel.uiState.collectAsState()
+                    DashboardScreen(
+                        uiState = state,
+                        onAddTransaction = { navController.navigate(Route.TransactionForm(null)) },
+                        onOpenTransactions = {
+                            navController.navigate(Route.Transactions) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        onOpenAccounts = {
+                            navController.navigate(Route.Accounts) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        onEditTransaction = { id -> navController.navigate(Route.TransactionForm(id)) }
+                    )
+                }
+
+                composable<Route.Transactions> {
+                    val state by transactionsViewModel.uiState.collectAsState()
+                    TransactionListScreen(
+                        uiState = state,
+                        messages = transactionsViewModel.messages,
+                        onPreviousMonth = transactionsViewModel::previousMonth,
+                        onNextMonth = transactionsViewModel::nextMonth,
+                        onSearchChange = transactionsViewModel::updateSearchQuery,
+                        onUpdateFilter = transactionsViewModel::updateFilter,
+                        onClearFilter = transactionsViewModel::clearFilter,
+                        onAddTransaction = { navController.navigate(Route.TransactionForm(null)) },
+                        onEditTransaction = { id -> navController.navigate(Route.TransactionForm(id)) }
+                    )
+                }
+
+                composable<Route.TransactionForm> { entry ->
+                    val route = entry.toRoute<Route.TransactionForm>()
+                    val state by transactionsViewModel.uiState.collectAsState()
+                    val existing = transactionsViewModel.findTransaction(route.transactionId)
+                    TransactionFormScreen(
+                        existing = existing,
+                        uiState = state,
+                        messages = transactionsViewModel.messages,
+                        onBack = { navController.popBackStack() },
+                        onSave = { prev, type, amount, fee, accId, toAccId, catId, subId, note, occurredAt ->
+                            transactionsViewModel.saveTransaction(
+                                previous = prev,
+                                type = type,
+                                amountMinor = amount,
+                                feeMinor = fee,
+                                accountId = accId,
+                                toAccountId = toAccId,
+                                categoryId = catId,
+                                subcategoryId = subId,
+                                note = note,
+                                occurredAtEpochMs = occurredAt,
+                                onSaved = { navController.popBackStack() }
+                            )
+                        },
+                        onDelete = { tx ->
+                            transactionsViewModel.deleteTransaction(tx) { navController.popBackStack() }
+                        }
+                    )
+                }
+
+                composable<Route.Accounts> {
+                    val state by accountsViewModel.uiState.collectAsState()
+                    AccountsScreen(
+                        uiState = state,
+                        messages = accountsViewModel.messages,
+                        onToggleShowInactive = accountsViewModel::toggleShowInactive,
+                        onSaveAccount = accountsViewModel::saveAccount,
+                        onToggleAccountActive = accountsViewModel::toggleAccountActive,
+                        onDeleteAccount = accountsViewModel::deleteAccount
+                    )
+                }
+
+                composable<Route.Categories> {
+                    val state by categoriesViewModel.uiState.collectAsState()
+                    CategoriesScreen(
+                        uiState = state,
+                        messages = categoriesViewModel.messages,
+                        onSelectType = categoriesViewModel::selectType,
+                        onToggleExpand = categoriesViewModel::toggleExpand,
+                        onSaveCategory = categoriesViewModel::saveCategory,
+                        onToggleCategoryActive = categoriesViewModel::toggleCategoryActive,
+                        onDeleteCategory = categoriesViewModel::deleteCategory,
+                        onSaveSubcategory = categoriesViewModel::saveSubcategory,
+                        onToggleSubcategoryActive = categoriesViewModel::toggleSubcategoryActive,
+                        onDeleteSubcategory = categoriesViewModel::deleteSubcategory
+                    )
+                }
+
+                composable<Route.Settings> {
+                    val state by settingsViewModel.uiState.collectAsState()
+                    SettingsScreen(
+                        uiState = state,
+                        messages = settingsViewModel.messages,
+                        onOpenCategories = {
+                            navController.navigate(Route.Categories) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        onOpenExportImport = { navController.navigate(Route.ExportImport) },
+                        onRecalculateBalances = settingsViewModel::recalculateAllBalances,
+                        onSyncFcmToken = settingsViewModel::syncFcmToken,
+                        onUpdateDailyReminder = settingsViewModel::updateDailyReminder,
+                        onSignOut = authViewModel::signOut
+                    )
+                }
+
+                composable<Route.ExportImport> {
+                    val state by settingsViewModel.uiState.collectAsState()
+                    ExportImportScreen(
+                        uiState = state,
+                        messages = settingsViewModel.messages,
+                        onBack = { navController.popBackStack() },
+                        onPrepareJsonExport = settingsViewModel::prepareJsonExport,
+                        onPrepareCsvExport = settingsViewModel::prepareCsvExport,
+                        onJsonFilePicked = settingsViewModel::onJsonFilePicked,
+                        onDismissPreview = settingsViewModel::dismissImportPreview,
+                        onConfirmImport = settingsViewModel::confirmImport
+                    )
+                }
+            }
+        }
+    }
+}

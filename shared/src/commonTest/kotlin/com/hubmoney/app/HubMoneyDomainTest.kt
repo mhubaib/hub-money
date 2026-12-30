@@ -1,0 +1,318 @@
+package com.hubmoney.app
+
+import com.hubmoney.app.core.util.AppResult
+import com.hubmoney.app.core.util.IdrFormatter
+import com.hubmoney.app.data.codec.CsvTransactionCodec
+import com.hubmoney.app.data.codec.JsonBackupCodec
+import com.hubmoney.app.domain.model.Account
+import com.hubmoney.app.domain.model.AccountType
+import com.hubmoney.app.domain.model.BackupPayload
+import com.hubmoney.app.domain.model.Category
+import com.hubmoney.app.domain.model.CategoryType
+import com.hubmoney.app.domain.model.ImportMode
+import com.hubmoney.app.domain.model.Subcategory
+import com.hubmoney.app.domain.model.Transaction
+import com.hubmoney.app.domain.model.TransactionType
+import com.hubmoney.app.domain.repository.AccountRepository
+import com.hubmoney.app.domain.repository.CategoryRepository
+import com.hubmoney.app.domain.repository.TransactionRepository
+import com.hubmoney.app.domain.usecase.BalanceCalculator
+import com.hubmoney.app.domain.usecase.CalculateMonthlySummaryUseCase
+import com.hubmoney.app.domain.usecase.CategoryFilterHelper
+import com.hubmoney.app.domain.usecase.ExecuteBackupImportUseCase
+import com.hubmoney.app.domain.usecase.PreviewBackupImportUseCase
+import com.hubmoney.app.domain.usecase.RecalculateAccountBalancesUseCase
+import com.hubmoney.app.domain.usecase.SaveTransactionUseCase
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class HubMoneyDomainTest {
+
+    private val cash = Account("acc_cash", "Tunai", AccountType.CASH, initialBalanceMinor = 500_000L, currentBalanceMinor = 500_000L)
+    private val bank = Account("acc_bank", "BCA", AccountType.BANK, initialBalanceMinor = 1_000_000L, currentBalanceMinor = 1_000_000L)
+    private val salaryCat = Category("cat_salary", "Gaji", CategoryType.INCOME)
+    private val foodCat = Category("cat_food", "Makanan", CategoryType.EXPENSE)
+    private val coffeeSub = Subcategory("sub_coffee", "cat_food", "Kopi")
+    private val inactiveFoodCat = Category("cat_old", "Lama", CategoryType.EXPENSE, isActive = false)
+    private val activeChildOfInactiveParent = Subcategory("sub_old_active", "cat_old", "Sub Aktif")
+
+    @Test
+    fun idrFormatter_formatsAndParsesIntegersAccurately() {
+        assertEquals("Rp 0", IdrFormatter.format(0L))
+        assertEquals("Rp 150.000", IdrFormatter.format(150_000L))
+        assertEquals("-Rp 50.000", IdrFormatter.format(-50_000L))
+        assertEquals("+Rp 2.500.000", IdrFormatter.format(2_500_000L, showSign = true))
+        assertEquals("150.000", IdrFormatter.formatInput("150000"))
+        assertEquals(150_000L, IdrFormatter.parse("Rp 150.000"))
+        assertEquals(null, IdrFormatter.parse(""))
+    }
+
+    @Test
+    fun balanceCalculator_handlesIncomeExpenseTransferAndFee() {
+        val txs = listOf(
+            Transaction("t1", TransactionType.INCOME, 3_000_000L, accountId = bank.id, categoryId = salaryCat.id, occurredAtEpochMs = 1L),
+            Transaction("t2", TransactionType.EXPENSE, 75_000L, accountId = cash.id, categoryId = foodCat.id, occurredAtEpochMs = 2L),
+            Transaction("t3", TransactionType.TRANSFER, 200_000L, feeMinor = 2_500L, accountId = bank.id, toAccountId = cash.id, occurredAtEpochMs = 3L)
+        )
+        val recalculated = BalanceCalculator.recalculateAll(listOf(cash, bank), txs)
+        assertEquals(500_000L - 75_000L + 200_000L, recalculated[cash.id])
+        assertEquals(1_000_000L + 3_000_000L - 202_500L, recalculated[bank.id])
+    }
+
+    @Test
+    fun balanceCalculator_combinedDeltas_forEditAndDelete() {
+        val oldTx = Transaction("t1", TransactionType.TRANSFER, 100_000L, feeMinor = 2_500L, accountId = bank.id, toAccountId = cash.id, occurredAtEpochMs = 1L)
+        val newTx = oldTx.copy(amountMinor = 150_000L, feeMinor = 0L)
+        val editDelta = BalanceCalculator.combinedDeltas(oldTx, newTx)
+        assertEquals(-47_500L, editDelta[bank.id]) // -150k + 102.5k
+        assertEquals(50_000L, editDelta[cash.id])
+
+        val deleteDelta = BalanceCalculator.combinedDeltas(oldTx, null)
+        assertEquals(102_500L, deleteDelta[bank.id])
+        assertEquals(-100_000L, deleteDelta[cash.id])
+    }
+
+    @Test
+    fun categoryFilterHelper_hidesChildrenWhenParentInactiveWithoutMutatingChildFlag() {
+        val cats = listOf(foodCat, inactiveFoodCat)
+        val subs = listOf(coffeeSub, activeChildOfInactiveParent)
+
+        // New transaction picker hides inactive parent and its children
+        val newCats = CategoryFilterHelper.pickerCategories(cats, CategoryType.EXPENSE)
+        assertEquals(listOf("cat_food"), newCats.map { it.id })
+        val hiddenSubs = CategoryFilterHelper.pickerSubcategories(cats, subs, inactiveFoodCat.id)
+        assertTrue(hiddenSubs.isEmpty())
+        assertTrue(activeChildOfInactiveParent.isActive)
+
+        // Editing an old transaction keeps its selected inactive category & subcategory visible
+        val editCats = CategoryFilterHelper.pickerCategories(cats, CategoryType.EXPENSE, inactiveFoodCat.id)
+        assertTrue(editCats.any { it.id == inactiveFoodCat.id })
+        val editSubs = CategoryFilterHelper.pickerSubcategories(cats, subs, inactiveFoodCat.id, activeChildOfInactiveParent.id)
+        assertEquals(listOf(activeChildOfInactiveParent.id), editSubs.map { it.id })
+    }
+
+    @Test
+    fun monthlySummary_excludesTransferFromIncomeAndExpense_tracksFeeSeparately() {
+        val tz = TimeZone.UTC
+        val dec10 = LocalDateTime(2026, 12, 10, 10, 0).toInstant(tz).toEpochMilliseconds()
+        val nov10 = LocalDateTime(2026, 11, 10, 10, 0).toInstant(tz).toEpochMilliseconds()
+
+        val txs = listOf(
+            Transaction("t1", TransactionType.INCOME, 5_000_000L, accountId = bank.id, categoryId = salaryCat.id, occurredAtEpochMs = dec10),
+            Transaction("t2", TransactionType.EXPENSE, 120_000L, accountId = cash.id, categoryId = foodCat.id, occurredAtEpochMs = dec10),
+            Transaction("t3", TransactionType.TRANSFER, 500_000L, feeMinor = 2_500L, accountId = bank.id, toAccountId = cash.id, occurredAtEpochMs = dec10),
+            Transaction("t4", TransactionType.EXPENSE, 999_000L, accountId = bank.id, categoryId = foodCat.id, occurredAtEpochMs = nov10)
+        )
+        val summary = CalculateMonthlySummaryUseCase()(2026, 12, txs, listOf(salaryCat, foodCat), tz)
+        assertEquals(5_000_000L, summary.totalIncomeMinor)
+        assertEquals(120_000L, summary.totalExpenseMinor)
+        assertEquals(2_500L, summary.totalTransferFeeMinor)
+        assertEquals(5_000_000L - 120_000L - 2_500L, summary.netCashflowMinor)
+        assertEquals(1, summary.topExpenseCategories.size)
+        assertEquals("Makanan", summary.topExpenseCategories.first().categoryName)
+    }
+
+    @Test
+    fun jsonBackupCodec_roundTripAndValidation() {
+        val codec = JsonBackupCodec()
+        val payload = BackupPayload(
+            exportedAtEpochMs = 1700000000000L,
+            accounts = listOf(cash, bank),
+            categories = listOf(salaryCat, foodCat, inactiveFoodCat),
+            subcategories = listOf(coffeeSub),
+            transactions = listOf(
+                Transaction("tx1", TransactionType.TRANSFER, 100_000L, feeMinor = 2_500L, accountId = bank.id, toAccountId = cash.id, note = "Top up \"tunai\", harian", occurredAtEpochMs = 100L)
+            )
+        )
+        val encoded = codec.encode(payload)
+        val decoded = codec.decodeAndValidate(encoded)
+        assertIs<AppResult.Success<BackupPayload>>(decoded)
+        assertEquals(payload, decoded.data)
+
+        val badSchema = encoded.replace("\"schemaVersion\": 1", "\"schemaVersion\": 99")
+        assertIs<AppResult.Error>(codec.decodeAndValidate(badSchema))
+
+        val badTransfer = payload.copy(
+            transactions = listOf(
+                Transaction("tx_bad", TransactionType.TRANSFER, 10_000L, accountId = cash.id, toAccountId = cash.id, occurredAtEpochMs = 100L)
+            )
+        )
+        assertIs<AppResult.Error>(codec.decodeAndValidate(codec.encode(badTransfer)))
+    }
+
+    @Test
+    fun csvCodec_escapesCommasQuotesAndNewlines() {
+        val codec = CsvTransactionCodec()
+        val tz = TimeZone.UTC
+        val ts = LocalDateTime(2026, 12, 30, 14, 30).toInstant(tz).toEpochMilliseconds()
+        val tx = Transaction(
+            id = "t1",
+            type = TransactionType.EXPENSE,
+            amountMinor = 45_000L,
+            accountId = cash.id,
+            categoryId = foodCat.id,
+            subcategoryId = coffeeSub.id,
+            note = "Kopi \"susu\", gula aren\npagi",
+            occurredAtEpochMs = ts
+        )
+        val csv = codec.encode(listOf(tx), listOf(cash), listOf(foodCat), listOf(coffeeSub), tz)
+        assertTrue(csv.startsWith("Date,Time,Type,AmountIDR,FeeIDR,Account,ToAccount,Category,Subcategory,Note"))
+        assertTrue(csv.contains("\"Kopi \"\"susu\"\", gula aren\npagi\""))
+    }
+
+    @Test
+    fun saveTransactionUseCase_validatesTransferAndFee() = runTest {
+        val fakeRepo = FakeTransactionRepository()
+        val useCase = SaveTransactionUseCase(fakeRepo)
+
+        val sameAccountRes = useCase(
+            uid = "u1",
+            previous = null,
+            type = TransactionType.TRANSFER,
+            amountMinor = 100_000L,
+            feeMinor = 2_500L,
+            accountId = bank.id,
+            toAccountId = bank.id,
+            categoryId = null,
+            subcategoryId = null,
+            note = "",
+            occurredAtEpochMs = 100L,
+            categories = listOf(foodCat, salaryCat),
+            subcategories = listOf(coffeeSub)
+        )
+        assertIs<AppResult.Error>(sameAccountRes)
+
+        val validTransferRes = useCase(
+            uid = "u1",
+            previous = null,
+            type = TransactionType.TRANSFER,
+            amountMinor = 100_000L,
+            feeMinor = 2_500L,
+            accountId = bank.id,
+            toAccountId = cash.id,
+            categoryId = null,
+            subcategoryId = null,
+            note = "Tarik tunai",
+            occurredAtEpochMs = 100L,
+            categories = listOf(foodCat, salaryCat),
+            subcategories = listOf(coffeeSub)
+        )
+        assertIs<AppResult.Success<Transaction>>(validTransferRes)
+        assertEquals(-102_500L, fakeRepo.lastDeltas[bank.id])
+        assertEquals(100_000L, fakeRepo.lastDeltas[cash.id])
+    }
+
+    @Test
+    fun importBackup_mergeSkipsDuplicatesAndRecalculatesBalances() = runTest {
+        val accRepo = FakeAccountRepository(mutableListOf(cash.copy(initialBalanceMinor = 0L, currentBalanceMinor = 0L)))
+        val catRepo = FakeCategoryRepository(mutableListOf(foodCat), mutableListOf(coffeeSub))
+        val txRepo = FakeTransactionRepository(accRepo)
+        val codec = JsonBackupCodec()
+        val recalc = RecalculateAccountBalancesUseCase(accRepo, txRepo)
+        val previewUc = PreviewBackupImportUseCase(accRepo, catRepo, txRepo, codec)
+        val executeUc = ExecuteBackupImportUseCase(accRepo, catRepo, txRepo, recalc)
+
+        val backup = BackupPayload(
+            exportedAtEpochMs = 1000L,
+            accounts = listOf(cash.copy(initialBalanceMinor = 100_000L), bank.copy(initialBalanceMinor = 500_000L)),
+            categories = listOf(foodCat, salaryCat),
+            subcategories = listOf(coffeeSub),
+            transactions = listOf(
+                Transaction("tx_a", TransactionType.EXPENSE, 50_000L, accountId = bank.id, categoryId = foodCat.id, occurredAtEpochMs = 100L)
+            )
+        )
+        val previewRes = previewUc("u1", codec.encode(backup))
+        assertIs<AppResult.Success<*>>(previewRes)
+        val preview = (previewRes as AppResult.Success).data
+        assertEquals(1, preview.newAccountsCount)
+        assertEquals(1, preview.skippedAccountsCount)
+
+        val execRes = executeUc("u1", preview, ImportMode.MERGE)
+        assertIs<AppResult.Success<*>>(execRes)
+        val result = (execRes as AppResult.Success).data
+        assertEquals(1, result.importedAccounts)
+        assertEquals(1, result.importedTransactions)
+        assertEquals(450_000L, accRepo.accounts.first { it.id == bank.id }.currentBalanceMinor)
+    }
+
+    private class FakeAccountRepository(val accounts: MutableList<Account>) : AccountRepository {
+        override fun observeAccounts(uid: String): Flow<List<Account>> = flowOf(accounts.toList())
+        override suspend fun getAccounts(uid: String): AppResult<List<Account>> = AppResult.Success(accounts.toList())
+        override suspend fun upsertAccount(uid: String, account: Account): AppResult<Unit> {
+            accounts.removeAll { it.id == account.id }; accounts += account; return AppResult.Success(Unit)
+        }
+        override suspend fun setAccountActive(uid: String, accountId: String, isActive: Boolean) = AppResult.Success(Unit)
+        override suspend fun deleteAccount(uid: String, accountId: String) = AppResult.Success(Unit)
+        override suspend fun updateAccountBalances(uid: String, balancesById: Map<String, Long>): AppResult<Unit> {
+            balancesById.forEach { (id, bal) ->
+                val idx = accounts.indexOfFirst { it.id == id }
+                if (idx >= 0) accounts[idx] = accounts[idx].copy(currentBalanceMinor = bal)
+            }
+            return AppResult.Success(Unit)
+        }
+    }
+
+    private class FakeCategoryRepository(
+        val categories: MutableList<Category>,
+        val subcategories: MutableList<Subcategory>
+    ) : CategoryRepository {
+        override fun observeCategories(uid: String): Flow<List<Category>> = flowOf(categories.toList())
+        override fun observeSubcategories(uid: String): Flow<List<Subcategory>> = flowOf(subcategories.toList())
+        override suspend fun getCategories(uid: String) = AppResult.Success(categories.toList())
+        override suspend fun getSubcategories(uid: String) = AppResult.Success(subcategories.toList())
+        override suspend fun upsertCategory(uid: String, category: Category) = AppResult.Success(Unit)
+        override suspend fun setCategoryActive(uid: String, categoryId: String, isActive: Boolean) = AppResult.Success(Unit)
+        override suspend fun deleteCategory(uid: String, categoryId: String) = AppResult.Success(Unit)
+        override suspend fun upsertSubcategory(uid: String, subcategory: Subcategory) = AppResult.Success(Unit)
+        override suspend fun setSubcategoryActive(uid: String, subcategoryId: String, isActive: Boolean) = AppResult.Success(Unit)
+        override suspend fun deleteSubcategory(uid: String, subcategoryId: String) = AppResult.Success(Unit)
+    }
+
+    private class FakeTransactionRepository(
+        private val accountRepo: FakeAccountRepository? = null
+    ) : TransactionRepository {
+        val txs = mutableListOf<Transaction>()
+        var lastDeltas: Map<String, Long> = emptyMap()
+        override fun observeTransactions(uid: String): Flow<List<Transaction>> = flowOf(txs.toList())
+        override fun observeTransactionsInRange(uid: String, startEpochMs: Long, endEpochMs: Long) = flowOf(txs.toList())
+        override suspend fun getAllTransactions(uid: String) = AppResult.Success(txs.toList())
+        override suspend fun hasTransactionsForAccount(uid: String, accountId: String) = AppResult.Success(false)
+        override suspend fun hasTransactionsForCategory(uid: String, categoryId: String) = AppResult.Success(false)
+        override suspend fun hasTransactionsForSubcategory(uid: String, subcategoryId: String) = AppResult.Success(false)
+        override suspend fun saveTransactionWithBalanceDelta(uid: String, transaction: Transaction, balanceDeltas: Map<String, Long>): AppResult<Unit> {
+            txs.removeAll { it.id == transaction.id }; txs += transaction; lastDeltas = balanceDeltas; return AppResult.Success(Unit)
+        }
+        override suspend fun deleteTransactionWithBalanceDelta(uid: String, transactionId: String, balanceDeltas: Map<String, Long>): AppResult<Unit> {
+            txs.removeAll { it.id == transactionId }; lastDeltas = balanceDeltas; return AppResult.Success(Unit)
+        }
+        override suspend fun batchImportData(
+            uid: String,
+            mode: ImportMode,
+            accounts: List<Account>,
+            categories: List<Category>,
+            subcategories: List<Subcategory>,
+            transactions: List<Transaction>
+        ): AppResult<Unit> {
+            if (mode == ImportMode.REPLACE) {
+                txs.clear()
+                accountRepo?.accounts?.clear()
+            }
+            accountRepo?.let { repo ->
+                accounts.forEach { acc ->
+                    repo.accounts.removeAll { it.id == acc.id }
+                    repo.accounts += acc
+                }
+            }
+            txs.addAll(transactions)
+            return AppResult.Success(Unit)
+        }
+    }
+}

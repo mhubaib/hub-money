@@ -1,0 +1,35 @@
+package com.hubmoney.app.core.navigation
+
+import kotlinx.serialization.Serializable
+
+sealed interface Route {
+    @Serializable
+    data object AuthSetup : Route
+
+    @Serializable
+    data object Login : Route
+
+    @Serializable
+    data object Register : Route
+
+    @Serializable
+    data object Dashboard : Route
+
+    @Serializable
+    data object Transactions : Route
+
+    @Serializable
+    data class TransactionForm(val transactionId: String? = null) : Route
+
+    @Serializable
+    data object Accounts : Route
+
+    @Serializable
+    data object Categories : Route
+
+    @Serializable
+    data object Settings : Route
+
+    @Serializable
+    data object ExportImport : Route
+}

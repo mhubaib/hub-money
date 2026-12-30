@@ -1,0 +1,61 @@
+package com.hubmoney.app.core.di
+
+import com.hubmoney.app.data.codec.CsvTransactionCodec
+import com.hubmoney.app.data.codec.JsonBackupCodec
+import com.hubmoney.app.data.repository.FirebaseAuthRepository
+import com.hubmoney.app.data.repository.FirestoreAccountRepository
+import com.hubmoney.app.data.repository.FirestoreCategoryRepository
+import com.hubmoney.app.data.repository.FirestoreTransactionRepository
+import com.hubmoney.app.data.repository.KmpNotifierNotificationRepository
+import com.hubmoney.app.domain.repository.AccountRepository
+import com.hubmoney.app.domain.repository.AuthRepository
+import com.hubmoney.app.domain.repository.CategoryRepository
+import com.hubmoney.app.domain.repository.NotificationRepository
+import com.hubmoney.app.domain.repository.TransactionRepository
+import com.hubmoney.app.domain.usecase.CalculateMonthlySummaryUseCase
+import com.hubmoney.app.domain.usecase.DeleteTransactionUseCase
+import com.hubmoney.app.domain.usecase.ExecuteBackupImportUseCase
+import com.hubmoney.app.domain.usecase.ExportBackupJsonUseCase
+import com.hubmoney.app.domain.usecase.ExportTransactionsCsvUseCase
+import com.hubmoney.app.domain.usecase.PreviewBackupImportUseCase
+import com.hubmoney.app.domain.usecase.RecalculateAccountBalancesUseCase
+import com.hubmoney.app.domain.usecase.SaveTransactionUseCase
+import com.hubmoney.app.presentation.accounts.AccountsViewModel
+import com.hubmoney.app.presentation.auth.AuthViewModel
+import com.hubmoney.app.presentation.categories.CategoriesViewModel
+import com.hubmoney.app.presentation.dashboard.DashboardViewModel
+import com.hubmoney.app.presentation.settings.SettingsViewModel
+import com.hubmoney.app.presentation.transactions.TransactionsViewModel
+import org.koin.core.module.dsl.viewModelOf
+import org.koin.dsl.module
+
+val appModule = module {
+    // Codecs
+    single { JsonBackupCodec() }
+    single { CsvTransactionCodec() }
+
+    // Repositories
+    single<AuthRepository> { FirebaseAuthRepository() }
+    single<AccountRepository> { FirestoreAccountRepository() }
+    single<CategoryRepository> { FirestoreCategoryRepository() }
+    single<TransactionRepository> { FirestoreTransactionRepository() }
+    single<NotificationRepository> { KmpNotifierNotificationRepository() }
+
+    // UseCases
+    factory { SaveTransactionUseCase(get()) }
+    factory { DeleteTransactionUseCase(get()) }
+    factory { RecalculateAccountBalancesUseCase(get(), get()) }
+    factory { CalculateMonthlySummaryUseCase() }
+    factory { ExportBackupJsonUseCase(get(), get(), get(), get()) }
+    factory { ExportTransactionsCsvUseCase(get(), get(), get(), get()) }
+    factory { PreviewBackupImportUseCase(get(), get(), get(), get()) }
+    factory { ExecuteBackupImportUseCase(get(), get(), get(), get()) }
+
+    // ViewModels
+    viewModelOf(::AuthViewModel)
+    viewModelOf(::DashboardViewModel)
+    viewModelOf(::TransactionsViewModel)
+    viewModelOf(::AccountsViewModel)
+    viewModelOf(::CategoriesViewModel)
+    viewModelOf(::SettingsViewModel)
+}

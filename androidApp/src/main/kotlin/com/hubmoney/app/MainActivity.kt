@@ -1,0 +1,72 @@
+package com.hubmoney.app
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.hubmoney.app.data.repository.AndroidReminderHelper
+import com.mmk.kmpauth.google.GoogleAuthCredentials
+import com.mmk.kmpauth.google.GoogleAuthProvider
+import com.mmk.kmpnotifier.KMPNotifier
+import com.mmk.kmpnotifier.notification.configuration.NotificationPlatformConfiguration
+import com.mmk.kmpnotifier.push.firebase.FirebasePush
+import io.github.vinceglb.filekit.FileKit
+import io.github.vinceglb.filekit.dialogs.init
+
+class MainActivity : ComponentActivity() {
+
+    private val requestNotificationPermission = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* izin ditangani oleh pengguna */ }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+
+        AndroidReminderHelper.appContext = applicationContext
+        AndroidReminderHelper.ensureChannel(applicationContext)
+        FileKit.init(this)
+
+        if (BuildConfig.FIREBASE_CONFIGURED) {
+            runCatching {
+                KMPNotifier.initialize(
+                    NotificationPlatformConfiguration.Android(
+                        notificationIconResId = android.R.drawable.ic_dialog_info,
+                        showPushNotification = true
+                    ),
+                    FirebasePush
+                )
+            }
+            // GoogleAuthProvider membutuhkan default_web_client_id yang dibuat otomatis dari google-services.json.
+            val webClientIdRes = resources.getIdentifier("default_web_client_id", "string", packageName)
+            if (webClientIdRes != 0) {
+                val webClientId = getString(webClientIdRes)
+                if (webClientId.isNotBlank()) {
+                    GoogleAuthProvider.create(credentials = GoogleAuthCredentials(serverId = webClientId))
+                }
+            }
+            requestNotificationsIfNeeded()
+        }
+
+        setContent {
+            App(firebaseConfigured = BuildConfig.FIREBASE_CONFIGURED)
+        }
+    }
+
+    private fun requestNotificationsIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+}

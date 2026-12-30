@@ -1,0 +1,424 @@
+package com.hubmoney.app.presentation.accounts
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.hubmoney.app.core.ui.CategoryBadgeIcon
+import com.hubmoney.app.core.ui.ColorPickerRow
+import com.hubmoney.app.core.ui.ConfirmDialog
+import com.hubmoney.app.core.ui.EmptyStateView
+import com.hubmoney.app.core.ui.IconCatalog
+import com.hubmoney.app.core.ui.IconPickerGrid
+import com.hubmoney.app.core.ui.IdrAmountTextField
+import com.hubmoney.app.core.ui.LoadingScreen
+import com.hubmoney.app.core.ui.StatusPill
+import com.hubmoney.app.core.util.IdrFormatter
+import com.hubmoney.app.domain.model.Account
+import com.hubmoney.app.domain.model.AccountType
+import kotlinx.coroutines.flow.SharedFlow
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AccountsScreen(
+    uiState: AccountsUiState,
+    messages: SharedFlow<String>,
+    onToggleShowInactive: () -> Unit,
+    onSaveAccount: (
+        existing: Account?,
+        name: String,
+        type: AccountType,
+        initialBalanceMinor: Long,
+        iconKey: String,
+        colorHex: String,
+        isActive: Boolean,
+        onSaved: () -> Unit
+    ) -> Unit,
+    onToggleAccountActive: (Account) -> Unit,
+    onDeleteAccount: (Account) -> Unit
+) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    var editingAccount by remember { mutableStateOf<Account?>(null) }
+    var showFormDialog by remember { mutableStateOf(false) }
+    var deletingAccount by remember { mutableStateOf<Account?>(null) }
+
+    LaunchedEffect(messages) {
+        messages.collect { snackbarHostState.showSnackbar(it) }
+    }
+
+    val displayedAccounts = if (uiState.showInactive) {
+        uiState.accounts
+    } else {
+        uiState.accounts.filter { it.isActive }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Akun & Dompet") },
+                actions = {
+                    FilterChip(
+                        selected = uiState.showInactive,
+                        onClick = onToggleShowInactive,
+                        label = { Text("Nonaktif") },
+                        modifier = Modifier.padding(end = 12.dp)
+                    )
+                }
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(onClick = {
+                editingAccount = null
+                showFormDialog = true
+            }) {
+                Icon(Icons.Rounded.Add, contentDescription = "Tambah akun")
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { padding ->
+        if (uiState.isLoading) {
+            LoadingScreen()
+            return@Scaffold
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Text(
+                            text = "Total Saldo Aktif",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = IdrFormatter.format(uiState.totalActiveBalanceMinor),
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "${uiState.accounts.count { it.isActive }} akun aktif • ${uiState.accounts.count { !it.isActive }} nonaktif",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                        )
+                    }
+                }
+            }
+
+            if (displayedAccounts.isEmpty()) {
+                item {
+                    EmptyStateView(
+                        title = "Belum ada akun",
+                        subtitle = "Tambahkan dompet tunai, rekening bank, atau e-wallet untuk mulai mencatat keuangan.",
+                        icon = Icons.Rounded.AccountBalanceWallet,
+                        actionLabel = "Tambah Akun",
+                        onAction = {
+                            editingAccount = null
+                            showFormDialog = true
+                        }
+                    )
+                }
+            } else {
+                items(displayedAccounts, key = { it.id }) { account ->
+                    AccountItemCard(
+                        account = account,
+                        onEdit = {
+                            editingAccount = account
+                            showFormDialog = true
+                        },
+                        onToggleActive = { onToggleAccountActive(account) },
+                        onDelete = { deletingAccount = account }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showFormDialog) {
+        AccountFormDialog(
+            existing = editingAccount,
+            isSaving = uiState.isSaving,
+            onDismiss = { showFormDialog = false },
+            onSave = { name, type, initialBalance, iconKey, colorHex, isActive ->
+                onSaveAccount(
+                    editingAccount,
+                    name,
+                    type,
+                    initialBalance,
+                    iconKey,
+                    colorHex,
+                    isActive
+                ) { showFormDialog = false }
+            }
+        )
+    }
+
+    deletingAccount?.let { account ->
+        ConfirmDialog(
+            title = "Hapus Akun?",
+            message = "Akun '${account.name}' akan dihapus permanen. Jika akun sudah memiliki transaksi, sebaiknya nonaktifkan saja.",
+            confirmLabel = "Hapus",
+            isDestructive = true,
+            onConfirm = {
+                deletingAccount = null
+                onDeleteAccount(account)
+            },
+            onDismiss = { deletingAccount = null }
+        )
+    }
+}
+
+@Composable
+private fun AccountItemCard(
+    account: Account,
+    onEdit: () -> Unit,
+    onToggleActive: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val alpha = if (account.isActive) 1f else 0.55f
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onEdit)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                CategoryBadgeIcon(
+                    iconKey = account.iconKey,
+                    colorHex = account.colorHex,
+                    sizeDp = 44,
+                    alpha = alpha
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = account.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
+                        )
+                        if (!account.isActive) {
+                            Spacer(Modifier.width(8.dp))
+                            StatusPill(
+                                text = "Nonaktif",
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Text(
+                        text = account.type.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)
+                    )
+                }
+                Text(
+                    text = IdrFormatter.format(account.currentBalanceMinor),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(
+                        checked = account.isActive,
+                        onCheckedChange = { onToggleActive() }
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (account.isActive) "Aktif" else "Nonaktif",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Row {
+                    IconButton(onClick = onEdit) {
+                        Icon(Icons.Rounded.Edit, contentDescription = "Edit akun")
+                    }
+                    IconButton(onClick = onDelete) {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = "Hapus akun",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AccountFormDialog(
+    existing: Account?,
+    isSaving: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (
+        name: String,
+        type: AccountType,
+        initialBalanceMinor: Long,
+        iconKey: String,
+        colorHex: String,
+        isActive: Boolean
+    ) -> Unit
+) {
+    var name by remember { mutableStateOf(existing?.name.orEmpty()) }
+    var type by remember { mutableStateOf(existing?.type ?: AccountType.BANK) }
+    var initialDigits by remember {
+        mutableStateOf(
+            existing?.initialBalanceMinor?.takeIf { it > 0L }?.toString().orEmpty()
+        )
+    }
+    var iconKey by remember { mutableStateOf(existing?.iconKey ?: "account_balance") }
+    var colorHex by remember { mutableStateOf(existing?.colorHex ?: "#0F766E") }
+    var isActive by remember { mutableStateOf(existing?.isActive ?: true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existing == null) "Tambah Akun" else "Edit Akun") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nama Akun (mis. BCA, GoPay)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Text("Tipe Akun", style = MaterialTheme.typography.labelLarge)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AccountType.entries.forEach { option ->
+                        FilterChip(
+                            selected = type == option,
+                            onClick = { type = option },
+                            label = { Text(option.label) }
+                        )
+                    }
+                }
+
+                IdrAmountTextField(
+                    rawDigits = initialDigits,
+                    onRawDigitsChange = { initialDigits = it },
+                    label = "Saldo Awal (IDR)"
+                )
+
+                Text("Ikon", style = MaterialTheme.typography.labelLarge)
+                IconPickerGrid(
+                    options = IconCatalog.accountIcons,
+                    selectedKey = iconKey,
+                    accentHex = colorHex,
+                    onSelect = { iconKey = it }
+                )
+
+                Text("Warna", style = MaterialTheme.typography.labelLarge)
+                ColorPickerRow(
+                    selectedHex = colorHex,
+                    onSelect = { colorHex = it }
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Akun Aktif", style = MaterialTheme.typography.bodyLarge)
+                    Switch(checked = isActive, onCheckedChange = { isActive = it })
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !isSaving,
+                onClick = {
+                    val balance = IdrFormatter.parse(initialDigits) ?: 0L
+                    onSave(name, type, balance, iconKey, colorHex, isActive)
+                }
+            ) {
+                Text(if (isSaving) "Menyimpan..." else "Simpan")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isSaving) {
+                Text("Batal")
+            }
+        }
+    )
+}

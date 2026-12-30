@@ -1,0 +1,133 @@
+package com.hubmoney.app.domain.model
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class UserProfile(
+    val uid: String,
+    val displayName: String,
+    val email: String,
+    val photoUrl: String? = null,
+    val currency: String = "IDR",
+    val seededAtEpochMs: Long? = null,
+    val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
+    val createdAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L
+)
+
+@Serializable
+enum class AccountType(val label: String) {
+    CASH("Tunai"),
+    BANK("Bank"),
+    EWALLET("E-Wallet"),
+    INVESTMENT("Investasi"),
+    OTHER("Lainnya")
+}
+
+@Serializable
+data class Account(
+    val id: String,
+    val name: String,
+    val type: AccountType,
+    val initialBalanceMinor: Long = 0L,
+    val currentBalanceMinor: Long = 0L,
+    val iconKey: String = "wallet",
+    val colorHex: String = "#1565C0",
+    val isActive: Boolean = true,
+    val sortOrder: Int = 0,
+    val createdAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L
+)
+
+@Serializable
+enum class CategoryType(val label: String) {
+    INCOME("Pemasukan"),
+    EXPENSE("Pengeluaran")
+}
+
+@Serializable
+data class Category(
+    val id: String,
+    val name: String,
+    val type: CategoryType,
+    val iconKey: String = "category",
+    val colorHex: String = "#2E7D32",
+    val isActive: Boolean = true,
+    val sortOrder: Int = 0,
+    val createdAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L
+)
+
+@Serializable
+data class Subcategory(
+    val id: String,
+    val categoryId: String,
+    val name: String,
+    val iconKey: String? = null,
+    val isActive: Boolean = true,
+    val sortOrder: Int = 0,
+    val createdAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L
+)
+
+@Serializable
+enum class TransactionType(val label: String) {
+    INCOME("Pemasukan"),
+    EXPENSE("Pengeluaran"),
+    TRANSFER("Transfer")
+}
+
+@Serializable
+data class Transaction(
+    val id: String,
+    val type: TransactionType,
+    val amountMinor: Long,
+    val feeMinor: Long = 0L,
+    val accountId: String,
+    val toAccountId: String? = null,
+    val categoryId: String? = null,
+    val subcategoryId: String? = null,
+    val note: String = "",
+    val occurredAtEpochMs: Long,
+    val createdAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L
+)
+
+data class CategoryWithSubcategories(
+    val category: Category,
+    val subcategories: List<Subcategory>
+)
+
+data class CategorySpending(
+    val categoryId: String,
+    val categoryName: String,
+    val colorHex: String,
+    val iconKey: String,
+    val totalMinor: Long,
+    val percentage: Float
+)
+
+data class MonthlySummary(
+    val year: Int,
+    val month: Int,
+    val totalIncomeMinor: Long,
+    val totalExpenseMinor: Long,
+    val totalTransferFeeMinor: Long,
+    val netCashflowMinor: Long,
+    val topExpenseCategories: List<CategorySpending>
+)
+
+data class TransactionFilter(
+    val type: TransactionType? = null,
+    val accountId: String? = null,
+    val categoryId: String? = null,
+    val searchQuery: String = ""
+)
+
+data class NotificationPreferences(
+    val dailyReminderEnabled: Boolean = false,
+    val reminderHour: Int = 20,
+    val reminderMinute: Int = 0
+)
+
+const val CURRENT_SCHEMA_VERSION = 1

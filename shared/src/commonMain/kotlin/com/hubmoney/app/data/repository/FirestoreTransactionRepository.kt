@@ -1,0 +1,190 @@
+package com.hubmoney.app.data.repository
+
+import com.hubmoney.app.core.util.AppResult
+import com.hubmoney.app.core.util.currentEpochMs
+import com.hubmoney.app.core.util.runAppCatching
+import com.hubmoney.app.data.dto.TransactionDto
+import com.hubmoney.app.data.dto.toDomain
+import com.hubmoney.app.data.dto.toDto
+import com.hubmoney.app.domain.model.Account
+import com.hubmoney.app.domain.model.Category
+import com.hubmoney.app.domain.model.ImportMode
+import com.hubmoney.app.domain.model.Subcategory
+import com.hubmoney.app.domain.model.Transaction
+import com.hubmoney.app.domain.repository.TransactionRepository
+import dev.gitlive.firebase.Firebase
+import dev.gitlive.firebase.firestore.DocumentReference
+import dev.gitlive.firebase.firestore.FieldValue
+import dev.gitlive.firebase.firestore.firestore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+class FirestoreTransactionRepository : TransactionRepository {
+    private val firestore by lazy { Firebase.firestore }
+
+    private fun userDoc(uid: String) = firestore.collection("users").document(uid)
+    private fun accountsCollection(uid: String) = userDoc(uid).collection("accounts")
+    private fun categoriesCollection(uid: String) = userDoc(uid).collection("categories")
+    private fun subcategoriesCollection(uid: String) = userDoc(uid).collection("subcategories")
+    private fun transactionsCollection(uid: String) = userDoc(uid).collection("transactions")
+
+    override fun observeTransactions(uid: String): Flow<List<Transaction>> =
+        transactionsCollection(uid).snapshots.map { snap ->
+            snap.documents.map { doc -> doc.data<TransactionDto>().toDomain(doc.id) }
+        }
+
+    override fun observeTransactionsInRange(
+        uid: String,
+        startEpochMs: Long,
+        endEpochMs: Long
+    ): Flow<List<Transaction>> =
+        transactionsCollection(uid)
+            .where { "occurredAtEpochMs" greaterThanOrEqualTo startEpochMs }
+            .where { "occurredAtEpochMs" lessThan endEpochMs }
+            .snapshots
+            .map { snap ->
+                snap.documents.map { doc -> doc.data<TransactionDto>().toDomain(doc.id) }
+            }
+
+    override suspend fun getAllTransactions(uid: String): AppResult<List<Transaction>> =
+        runAppCatching("Gagal memuat transaksi.") {
+            transactionsCollection(uid).get().documents.map { doc ->
+                doc.data<TransactionDto>().toDomain(doc.id)
+            }
+        }
+
+    override suspend fun hasTransactionsForAccount(uid: String, accountId: String): AppResult<Boolean> =
+        runAppCatching("Gagal memeriksa riwayat transaksi akun.") {
+            val asSource = transactionsCollection(uid)
+                .where { "accountId" equalTo accountId }
+                .limit(1)
+                .get()
+            if (asSource.documents.isNotEmpty()) return@runAppCatching true
+            val asTarget = transactionsCollection(uid)
+                .where { "toAccountId" equalTo accountId }
+                .limit(1)
+                .get()
+            asTarget.documents.isNotEmpty()
+        }
+
+    override suspend fun hasTransactionsForCategory(uid: String, categoryId: String): AppResult<Boolean> =
+        runAppCatching("Gagal memeriksa riwayat transaksi kategori.") {
+            transactionsCollection(uid)
+                .where { "categoryId" equalTo categoryId }
+                .limit(1)
+                .get()
+                .documents
+                .isNotEmpty()
+        }
+
+    override suspend fun hasTransactionsForSubcategory(uid: String, subcategoryId: String): AppResult<Boolean> =
+        runAppCatching("Gagal memeriksa riwayat transaksi subkategori.") {
+            transactionsCollection(uid)
+                .where { "subcategoryId" equalTo subcategoryId }
+                .limit(1)
+                .get()
+                .documents
+                .isNotEmpty()
+        }
+
+    override suspend fun saveTransactionWithBalanceDelta(
+        uid: String,
+        transaction: Transaction,
+        balanceDeltas: Map<String, Long>
+    ): AppResult<Unit> = runAppCatching("Gagal menyimpan transaksi.") {
+        val now = currentEpochMs()
+        val batch = firestore.batch()
+        batch.set(
+            transactionsCollection(uid).document(transaction.id),
+            transaction.toDto(),
+            encodeDefaults = true
+        )
+        balanceDeltas.forEach { (accountId, delta) ->
+            if (delta != 0L) {
+                batch.update(
+                    accountsCollection(uid).document(accountId),
+                    "currentBalanceMinor" to FieldValue.increment(delta.toDouble()),
+                    "updatedAtEpochMs" to now
+                )
+            }
+        }
+        batch.commit()
+    }
+
+    override suspend fun deleteTransactionWithBalanceDelta(
+        uid: String,
+        transactionId: String,
+        balanceDeltas: Map<String, Long>
+    ): AppResult<Unit> = runAppCatching("Gagal menghapus transaksi.") {
+        val now = currentEpochMs()
+        val batch = firestore.batch()
+        batch.delete(transactionsCollection(uid).document(transactionId))
+        balanceDeltas.forEach { (accountId, delta) ->
+            if (delta != 0L) {
+                batch.update(
+                    accountsCollection(uid).document(accountId),
+                    "currentBalanceMinor" to FieldValue.increment(delta.toDouble()),
+                    "updatedAtEpochMs" to now
+                )
+            }
+        }
+        batch.commit()
+    }
+
+    override suspend fun batchImportData(
+        uid: String,
+        mode: ImportMode,
+        accounts: List<Account>,
+        categories: List<Category>,
+        subcategories: List<Subcategory>,
+        transactions: List<Transaction>
+    ): AppResult<Unit> = runAppCatching("Gagal mengimpor data ke Firestore.") {
+        val ops = mutableListOf<BatchOp>()
+
+        if (mode == ImportMode.REPLACE) {
+            listOf(
+                transactionsCollection(uid),
+                subcategoriesCollection(uid),
+                categoriesCollection(uid),
+                accountsCollection(uid)
+            ).forEach { col ->
+                col.get().documents.forEach { doc ->
+                    ops += BatchOp.Delete(col.document(doc.id))
+                }
+            }
+        }
+
+        accounts.forEach { account ->
+            ops += BatchOp.SetData(accountsCollection(uid).document(account.id), account.toDto())
+        }
+        categories.forEach { category ->
+            ops += BatchOp.SetData(categoriesCollection(uid).document(category.id), category.toDto())
+        }
+        subcategories.forEach { sub ->
+            ops += BatchOp.SetData(subcategoriesCollection(uid).document(sub.id), sub.toDto())
+        }
+        transactions.forEach { tx ->
+            ops += BatchOp.SetData(transactionsCollection(uid).document(tx.id), tx.toDto())
+        }
+
+        ops.chunked(BATCH_CHUNK_SIZE).forEach { chunk ->
+            val batch = firestore.batch()
+            chunk.forEach { op ->
+                when (op) {
+                    is BatchOp.Delete -> batch.delete(op.ref)
+                    is BatchOp.SetData -> batch.set(op.ref, op.data, encodeDefaults = true)
+                }
+            }
+            batch.commit()
+        }
+    }
+
+    private sealed interface BatchOp {
+        data class Delete(val ref: DocumentReference) : BatchOp
+        data class SetData(val ref: DocumentReference, val data: Any) : BatchOp
+    }
+
+    companion object {
+        const val BATCH_CHUNK_SIZE = 400
+    }
+}
