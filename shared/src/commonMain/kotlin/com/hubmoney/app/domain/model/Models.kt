@@ -121,7 +121,7 @@ data class TransactionFilter(
     val type: TransactionType? = null,
     val accountId: String? = null,
     val categoryId: String? = null,
-    val searchQuery: String = ""
+    val subcategoryId: String? = null
 )
 
 data class NotificationPreferences(

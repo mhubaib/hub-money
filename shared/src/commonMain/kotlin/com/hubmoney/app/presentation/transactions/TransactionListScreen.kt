@@ -6,8 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +22,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
@@ -32,10 +32,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -47,7 +44,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,7 +80,7 @@ fun TransactionListScreen(
     messages: SharedFlow<String>,
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
-    onSearchChange: (String) -> Unit,
+    onOpenSearch: () -> Unit,
     onUpdateFilter: (TransactionFilter) -> Unit,
     onClearFilter: () -> Unit,
     onAddTransaction: () -> Unit,
@@ -110,7 +106,8 @@ fun TransactionListScreen(
 
     val hasActiveFilter = uiState.filter.type != null ||
         uiState.filter.accountId != null ||
-        uiState.filter.categoryId != null
+        uiState.filter.categoryId != null ||
+        uiState.filter.subcategoryId != null
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -124,6 +121,13 @@ fun TransactionListScreen(
                     )
                 },
                 actions = {
+                    IconButton(onClick = onOpenSearch) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = "Cari transaksi",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Box(modifier = Modifier.padding(end = 6.dp)) {
                         IconButton(onClick = { showFilterDialog = true }) {
                             Icon(
@@ -215,7 +219,7 @@ fun TransactionListScreen(
                     )
                     SummaryMiniColumn(
                         label = "Keluar",
-                        amountMinor = uiState.summary.totalExpenseMinor,
+                        amountMinor = uiState.summary.totalExpenseMinor + uiState.summary.totalTransferFeeMinor,
                         color = semantic.expense,
                         modifier = Modifier.weight(1f)
                     )
@@ -225,23 +229,21 @@ fun TransactionListScreen(
                             .fillMaxHeight()
                             .background(semantic.borderSubtle)
                     )
+                    val totalNet = uiState.summary.netCashflowMinor
+                    val totalColor = when {
+                        totalNet > 0L -> semantic.income
+                        totalNet < 0L -> semantic.expense
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
                     SummaryMiniColumn(
-                        label = "Admin",
-                        amountMinor = uiState.summary.totalTransferFeeMinor,
-                        color = semantic.fee,
+                        label = "Total",
+                        amountMinor = totalNet,
+                        color = totalColor,
+                        showSign = totalNet > 0L,
                         modifier = Modifier.weight(1f)
                     )
                 }
             }
-
-            Spacer(Modifier.height(10.dp))
-
-            // Borderless Search Pill
-            SearchPillBar(
-                query = uiState.filter.searchQuery,
-                onQueryChange = onSearchChange,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
 
             // Inline Active Filter Chips
             if (hasActiveFilter) {
@@ -269,11 +271,20 @@ fun TransactionListScreen(
                         }
                     }
                     uiState.filter.categoryId?.let { catId ->
-                        val name = categoriesById[catId]?.name ?: "Kategori"
+                        val catName = categoriesById[catId]?.name ?: "Kategori"
+                        val subName = uiState.filter.subcategoryId?.let { subcategoriesById[it]?.name }
+                        val label = if (subName != null) "$catName • $subName" else catName
                         item(key = "filter_category") {
                             RemovableFilterChip(
-                                label = name,
-                                onRemove = { onUpdateFilter(uiState.filter.copy(categoryId = null)) }
+                                label = label,
+                                onRemove = {
+                                    onUpdateFilter(
+                                        uiState.filter.copy(
+                                            categoryId = null,
+                                            subcategoryId = null
+                                        )
+                                    )
+                                }
                             )
                         }
                     }
@@ -367,7 +378,7 @@ fun TransactionListScreen(
     }
 
     if (showFilterDialog) {
-        TransactionFilterDialog(
+        TransactionFilterBottomSheet(
             uiState = uiState,
             onDismiss = { showFilterDialog = false },
             onApply = { filter ->
@@ -432,10 +443,13 @@ private fun MonthSwitcherPill(
 }
 
 @Composable
-private fun SearchPillBar(
+internal fun SearchPillBar(
     query: String,
     onQueryChange: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    inputModifier: Modifier = Modifier,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -446,7 +460,7 @@ private fun SearchPillBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 11.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -470,11 +484,13 @@ private fun SearchPillBar(
                     value = query,
                     onValueChange = onQueryChange,
                     singleLine = true,
+                    keyboardOptions = keyboardOptions,
+                    keyboardActions = keyboardActions,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         color = MaterialTheme.colorScheme.onSurface
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = inputModifier.fillMaxWidth()
                 )
             }
             if (query.isNotEmpty()) {
@@ -527,11 +543,12 @@ private fun RemovableFilterChip(
 }
 
 @Composable
-private fun SummaryMiniColumn(
+internal fun SummaryMiniColumn(
     label: String,
     amountMinor: Long,
     color: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showSign: Boolean = false
 ) {
     Column(
         modifier = modifier.padding(horizontal = 4.dp),
@@ -544,98 +561,11 @@ private fun SummaryMiniColumn(
         )
         Spacer(Modifier.height(3.dp))
         Text(
-            text = IdrFormatter.format(amountMinor),
+            text = IdrFormatter.format(amountMinor, showSign = showSign),
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold).tabular(),
             color = color,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TransactionFilterDialog(
-    uiState: TransactionsUiState,
-    onDismiss: () -> Unit,
-    onApply: (TransactionFilter) -> Unit
-) {
-    var selectedType by remember { mutableStateOf(uiState.filter.type) }
-    var selectedAccountId by remember { mutableStateOf(uiState.filter.accountId) }
-    var selectedCategoryId by remember { mutableStateOf(uiState.filter.categoryId) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Filter Transaksi") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Tipe Transaksi", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = selectedType == null,
-                        onClick = { selectedType = null },
-                        label = { Text("Semua") }
-                    )
-                    TransactionType.entries.forEach { t ->
-                        FilterChip(
-                            selected = selectedType == t,
-                            onClick = { selectedType = if (selectedType == t) null else t },
-                            label = { Text(t.label) }
-                        )
-                    }
-                }
-
-                Text("Akun", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = selectedAccountId == null,
-                        onClick = { selectedAccountId = null },
-                        label = { Text("Semua") }
-                    )
-                    uiState.accounts.forEach { acc ->
-                        FilterChip(
-                            selected = selectedAccountId == acc.id,
-                            onClick = { selectedAccountId = if (selectedAccountId == acc.id) null else acc.id },
-                            label = { Text(acc.name) }
-                        )
-                    }
-                }
-
-                Text("Kategori", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = selectedCategoryId == null,
-                        onClick = { selectedCategoryId = null },
-                        label = { Text("Semua") }
-                    )
-                    uiState.categories.take(12).forEach { cat ->
-                        FilterChip(
-                            selected = selectedCategoryId == cat.id,
-                            onClick = { selectedCategoryId = if (selectedCategoryId == cat.id) null else cat.id },
-                            label = { Text(cat.name) }
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onApply(
-                        uiState.filter.copy(
-                            type = selectedType,
-                            accountId = selectedAccountId,
-                            categoryId = selectedCategoryId
-                        )
-                    )
-                },
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Terapkan")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Batal") }
-        }
-    )
 }

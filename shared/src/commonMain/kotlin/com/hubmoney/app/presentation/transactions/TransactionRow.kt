@@ -34,7 +34,8 @@ fun TransactionRow(
     subcategoriesById: Map<String, Subcategory>,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    hideAmount: Boolean = false
+    hideAmount: Boolean = false,
+    showDate: Boolean = false
 ) {
     val semantic = HubMoneyTheme.semantic
     val account = accountsById[transaction.accountId]
@@ -67,6 +68,10 @@ fun TransactionRow(
         if (transaction.type != TransactionType.TRANSFER && account != null) {
             append(account.name)
             append(" • ")
+        }
+        if (showDate) {
+            append(DateTimeFormatter.formatDateShort(transaction.occurredAtEpochMs))
+            append(", ")
         }
         append(DateTimeFormatter.formatTime(transaction.occurredAtEpochMs))
     }

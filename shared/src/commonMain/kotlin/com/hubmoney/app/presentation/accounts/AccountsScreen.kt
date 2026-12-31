@@ -31,6 +31,8 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.ToggleOff
 import androidx.compose.material.icons.rounded.ToggleOn
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -101,7 +103,9 @@ fun AccountsScreen(
         onSaved: () -> Unit
     ) -> Unit,
     onToggleAccountActive: (Account) -> Unit,
-    onDeleteAccount: (Account) -> Unit
+    onDeleteAccount: (Account) -> Unit,
+    hideBalance: Boolean = false,
+    onToggleHideBalance: () -> Unit = {}
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     var editingAccount by remember { mutableStateOf<Account?>(null) }
@@ -141,36 +145,59 @@ fun AccountsScreen(
                     )
                 },
                 actions = {
-                    Surface(
-                        shape = RoundedCornerShape(HubMoneyTokens.PillRadius),
-                        color = if (uiState.showInactive) {
-                            MaterialTheme.colorScheme.secondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surface
-                        },
-                        border = BorderStroke(
-                            HubMoneyTokens.HairlineWidth,
-                            if (uiState.showInactive) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                            } else {
-                                HubMoneyTheme.semantic.borderSubtle
-                            }
-                        ),
-                        modifier = Modifier
-                            .padding(end = 14.dp)
-                            .clip(RoundedCornerShape(HubMoneyTokens.PillRadius))
-                            .clickable(onClick = onToggleShowInactive)
+                    Row(
+                        modifier = Modifier.padding(end = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (uiState.showInactive) "Semua" else "Aktif",
-                            style = MaterialTheme.typography.labelLarge,
+                        Surface(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onToggleHideBalance),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(HubMoneyTokens.HairlineWidth, HubMoneyTheme.semantic.borderSubtle)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = if (hideBalance) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (hideBalance) "Tampilkan saldo" else "Sembunyikan saldo",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(HubMoneyTokens.PillRadius),
                             color = if (uiState.showInactive) {
-                                MaterialTheme.colorScheme.onSecondaryContainer
+                                MaterialTheme.colorScheme.secondaryContainer
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                                MaterialTheme.colorScheme.surface
                             },
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
+                            border = BorderStroke(
+                                HubMoneyTokens.HairlineWidth,
+                                if (uiState.showInactive) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                } else {
+                                    HubMoneyTheme.semantic.borderSubtle
+                                }
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(HubMoneyTokens.PillRadius))
+                                .clickable(onClick = onToggleShowInactive)
+                        ) {
+                            Text(
+                                text = if (uiState.showInactive) "Semua" else "Aktif",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (uiState.showInactive) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
             )
@@ -232,7 +259,8 @@ fun AccountsScreen(
                                 amountMinor = uiState.totalActiveBalanceMinor,
                                 style = MaterialTheme.typography.headlineLarge,
                                 color = totalColor,
-                                prefixColor = totalColor.copy(alpha = 0.72f)
+                                prefixColor = totalColor.copy(alpha = 0.72f),
+                                isHidden = hideBalance
                             )
                         }
                         Column(
@@ -304,7 +332,8 @@ fun AccountsScreen(
                                     amountMinor = groupTotalMinor,
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = groupTotalColor,
-                                    prefixColor = groupTotalColor.copy(alpha = 0.75f)
+                                    prefixColor = groupTotalColor.copy(alpha = 0.75f),
+                                    isHidden = hideBalance
                                 )
                             }
 
@@ -312,6 +341,7 @@ fun AccountsScreen(
                                 accountsInGroup.forEachIndexed { idx, account ->
                                     AccountItemRow(
                                         account = account,
+                                        hideBalance = hideBalance,
                                         onEdit = {
                                             editingAccount = account
                                             showFormDialog = true
@@ -372,6 +402,7 @@ fun AccountsScreen(
 @Composable
 private fun AccountItemRow(
     account: Account,
+    hideBalance: Boolean,
     onEdit: () -> Unit,
     onToggleActive: () -> Unit,
     onDelete: () -> Unit
@@ -430,7 +461,8 @@ private fun AccountItemRow(
             amountMinor = account.currentBalanceMinor,
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = amountColor,
-            prefixColor = amountColor.copy(alpha = 0.72f)
+            prefixColor = amountColor.copy(alpha = 0.72f),
+            isHidden = hideBalance
         )
         Box {
             IconButton(onClick = { menuExpanded = true }) {

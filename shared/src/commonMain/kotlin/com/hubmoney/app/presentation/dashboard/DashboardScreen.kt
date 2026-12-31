@@ -44,11 +44,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,13 +83,14 @@ fun DashboardScreen(
     onOpenTransactions: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenSettings: () -> Unit,
-    onEditTransaction: (String) -> Unit
+    onEditTransaction: (String) -> Unit,
+    hideBalance: Boolean = false,
+    onToggleHideBalance: () -> Unit = {}
 ) {
     val semantic = HubMoneyTheme.semantic
     val accountsById = remember(uiState.allAccounts) { uiState.allAccounts.associateBy { it.id } }
     val categoriesById = remember(uiState.categories) { uiState.categories.associateBy { it.id } }
     val subcategoriesById = remember(uiState.subcategories) { uiState.subcategories.associateBy { it.id } }
-    var hideBalance by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -141,7 +138,7 @@ fun DashboardScreen(
                             uiState.monthlySummary.month
                         ),
                         hideBalance = hideBalance,
-                        onToggleHideBalance = { hideBalance = !hideBalance },
+                        onToggleHideBalance = onToggleHideBalance,
                         onOpenSettings = onOpenSettings,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
@@ -211,11 +208,38 @@ fun DashboardScreen(
                 }
 
                 // Pengeluaran Teratas (Donut Chart + Ranking)
-                if (uiState.monthlySummary.topExpenseCategories.isNotEmpty()) {
+                val transferFeeMinor = uiState.monthlySummary.totalTransferFeeMinor
+                val totalOutflowMinor = uiState.monthlySummary.totalExpenseMinor + transferFeeMinor
+                if (uiState.monthlySummary.topExpenseCategories.isNotEmpty() || transferFeeMinor > 0L) {
                     item {
+                        val combinedSpending = remember(uiState.monthlySummary, totalOutflowMinor) {
+                            val base = if (transferFeeMinor > 0L) {
+                                uiState.monthlySummary.topExpenseCategories + CategorySpending(
+                                    categoryId = "transfer_fee",
+                                    categoryName = "Biaya Admin Transfer",
+                                    colorHex = "#D97706",
+                                    iconKey = "payments",
+                                    totalMinor = transferFeeMinor,
+                                    percentage = 0f
+                                )
+                            } else {
+                                uiState.monthlySummary.topExpenseCategories
+                            }
+                            base
+                                .sortedByDescending { it.totalMinor }
+                                .map { item ->
+                                    item.copy(
+                                        percentage = if (totalOutflowMinor > 0L) {
+                                            item.totalMinor.toFloat() / totalOutflowMinor.toFloat()
+                                        } else {
+                                            0f
+                                        }
+                                    )
+                                }
+                        }
                         TopSpendingCard(
-                            categories = uiState.monthlySummary.topExpenseCategories,
-                            totalExpenseMinor = uiState.monthlySummary.totalExpenseMinor,
+                            categories = combinedSpending,
+                            totalExpenseMinor = totalOutflowMinor,
                             hideBalance = hideBalance,
                             modifier = Modifier.padding(horizontal = 16.dp)
                         )
@@ -347,6 +371,7 @@ private fun ObsidianBalanceHeroCard(
     modifier: Modifier = Modifier
 ) {
     val semantic = HubMoneyTheme.semantic
+    val totalOutflowMinor = expenseMinor + transferFeeMinor
     val isNetPositive = netCashflowMinor >= 0L
     val netColor = if (isNetPositive) semantic.incomeOnHero else semantic.expenseOnHero
 
@@ -435,7 +460,7 @@ private fun ObsidianBalanceHeroCard(
 
                 CashflowRatioBar(
                     incomeMinor = incomeMinor,
-                    expenseMinor = expenseMinor,
+                    expenseMinor = totalOutflowMinor,
                     incomeColor = semantic.incomeOnHero,
                     expenseColor = semantic.expenseOnHero,
                     trackColor = semantic.heroDivider,
@@ -469,7 +494,7 @@ private fun ObsidianBalanceHeroCard(
                     )
                     HeroFlowMetric(
                         label = "Pengeluaran",
-                        amountMinor = expenseMinor,
+                        amountMinor = totalOutflowMinor,
                         icon = Icons.Rounded.ArrowUpward,
                         accentColor = semantic.expenseOnHero,
                         textColor = semantic.heroOnSurface,
@@ -488,9 +513,9 @@ private fun ObsidianBalanceHeroCard(
                     Spacer(Modifier.height(8.dp))
                     Text(
                         text = if (hideBalance) {
-                            "Biaya admin transfer: Rp •••"
+                            "Termasuk biaya admin transfer: Rp •••"
                         } else {
-                            "Biaya admin transfer: ${IdrFormatter.format(transferFeeMinor)}"
+                            "Termasuk biaya admin transfer: ${IdrFormatter.format(transferFeeMinor)}"
                         },
                         style = MaterialTheme.typography.labelMedium.tabular(),
                         color = semantic.heroMuted

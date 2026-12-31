@@ -19,6 +19,9 @@ sealed interface Route {
     data object Transactions : Route
 
     @Serializable
+    data object TransactionSearch : Route
+
+    @Serializable
     data class TransactionForm(
         val transactionId: String? = null,
         val initialType: String? = null

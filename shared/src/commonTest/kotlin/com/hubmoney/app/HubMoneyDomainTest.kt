@@ -26,7 +26,10 @@ import com.hubmoney.app.domain.usecase.ExecuteBackupImportUseCase
 import com.hubmoney.app.domain.usecase.PreviewBackupImportUseCase
 import com.hubmoney.app.domain.usecase.PreviewCsvImportUseCase
 import com.hubmoney.app.domain.usecase.RecalculateAccountBalancesUseCase
+import com.hubmoney.app.domain.model.TransactionFilter
 import com.hubmoney.app.domain.usecase.SaveTransactionUseCase
+import com.hubmoney.app.presentation.transactions.filterMonthTransactions
+import com.hubmoney.app.presentation.transactions.searchTransactions
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -369,6 +372,62 @@ class HubMoneyDomainTest {
         assertTrue(catRepo.categories.isEmpty())
         assertTrue(catRepo.subcategories.isEmpty())
         assertTrue(txRepo.txs.isEmpty())
+    }
+
+    @Test
+    fun searchTransactions_searchesAllMonthsAndCountsTransferFeeAsExpense() {
+        val tz = TimeZone.UTC
+        val nov = LocalDateTime(2026, 11, 5, 8, 0).toInstant(tz).toEpochMilliseconds()
+        val dec = LocalDateTime(2026, 12, 20, 14, 0).toInstant(tz).toEpochMilliseconds()
+        val jan = LocalDateTime(2027, 1, 1, 9, 0).toInstant(tz).toEpochMilliseconds()
+
+        val txs = listOf(
+            Transaction("t1", TransactionType.EXPENSE, 35_000L, accountId = cash.id, categoryId = foodCat.id, subcategoryId = coffeeSub.id, note = "Kopi susu", occurredAtEpochMs = nov),
+            Transaction("t2", TransactionType.INCOME, 500_000L, accountId = bank.id, categoryId = salaryCat.id, note = "Refund BCA", occurredAtEpochMs = dec),
+            Transaction("t3", TransactionType.TRANSFER, 200_000L, feeMinor = 2_500L, accountId = bank.id, toAccountId = cash.id, note = "Top up dompet", occurredAtEpochMs = jan),
+            Transaction("t4", TransactionType.EXPENSE, 15_000L, accountId = cash.id, categoryId = foodCat.id, note = "Parkir", occurredAtEpochMs = dec)
+        )
+
+        // Blank / whitespace query must return empty results and zero summary
+        val blankRes = searchTransactions("   ", txs, listOf(cash, bank), listOf(salaryCat, foodCat), listOf(coffeeSub))
+        assertTrue(blankRes.transactions.isEmpty())
+        assertEquals(0L, blankRes.summary.totalIncomeMinor)
+        assertEquals(0L, blankRes.summary.totalExpenseMinor)
+        assertEquals(0L, blankRes.summary.totalTransferMinor)
+
+        // Searching "bca" spans Dec & Jan (account & toAccount/account), ordered newest first
+        val bcaRes = searchTransactions("BCA", txs, listOf(cash, bank), listOf(salaryCat, foodCat), listOf(coffeeSub))
+        assertEquals(listOf("t3", "t2"), bcaRes.transactions.map { it.id })
+        assertEquals(500_000L, bcaRes.summary.totalIncomeMinor)
+        assertEquals(2_500L, bcaRes.summary.totalExpenseMinor) // biaya admin transfer masuk ke Keluar
+        assertEquals(200_000L, bcaRes.summary.totalTransferMinor) // nominal transfer saja
+
+        // Searching "kopi" matches subcategory/note across months
+        val coffeeRes = searchTransactions("kopi", txs, listOf(cash, bank), listOf(salaryCat, foodCat), listOf(coffeeSub))
+        assertEquals(listOf("t1"), coffeeRes.transactions.map { it.id })
+        assertEquals(0L, coffeeRes.summary.totalIncomeMinor)
+        assertEquals(35_000L, coffeeRes.summary.totalExpenseMinor)
+        assertEquals(0L, coffeeRes.summary.totalTransferMinor)
+    }
+
+    @Test
+    fun filterMonthTransactions_filtersByTypeAccountCategoryAndSubcategory() {
+        val snackSub = Subcategory("sub_snack", "cat_food", "Snack")
+        val txs = listOf(
+            Transaction("t1", TransactionType.EXPENSE, 30_000L, accountId = cash.id, categoryId = foodCat.id, subcategoryId = coffeeSub.id, occurredAtEpochMs = 1L),
+            Transaction("t2", TransactionType.EXPENSE, 20_000L, accountId = bank.id, categoryId = foodCat.id, subcategoryId = snackSub.id, occurredAtEpochMs = 2L),
+            Transaction("t3", TransactionType.INCOME, 5_000_000L, accountId = bank.id, categoryId = salaryCat.id, occurredAtEpochMs = 3L),
+            Transaction("t4", TransactionType.TRANSFER, 100_000L, feeMinor = 2_500L, accountId = bank.id, toAccountId = cash.id, occurredAtEpochMs = 4L)
+        )
+
+        assertEquals(4, filterMonthTransactions(txs, TransactionFilter()).size)
+        assertEquals(listOf("t3"), filterMonthTransactions(txs, TransactionFilter(type = TransactionType.INCOME)).map { it.id })
+        assertEquals(listOf("t3"), filterMonthTransactions(txs, TransactionFilter(categoryId = salaryCat.id)).map { it.id })
+        assertEquals(listOf("t1", "t2"), filterMonthTransactions(txs, TransactionFilter(categoryId = foodCat.id)).map { it.id })
+        assertEquals(listOf("t1"), filterMonthTransactions(txs, TransactionFilter(categoryId = foodCat.id, subcategoryId = coffeeSub.id)).map { it.id })
+        // Akun filter mencocokkan akun asal maupun tujuan transfer
+        assertEquals(listOf("t1", "t4"), filterMonthTransactions(txs, TransactionFilter(accountId = cash.id)).map { it.id })
+        assertEquals(listOf("t4"), filterMonthTransactions(txs, TransactionFilter(type = TransactionType.TRANSFER, accountId = cash.id)).map { it.id })
     }
 
     private class FakeAccountRepository(val accounts: MutableList<Account>) : AccountRepository {

@@ -26,6 +26,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -63,6 +64,7 @@ import com.hubmoney.app.presentation.settings.SettingsScreen
 import com.hubmoney.app.presentation.settings.SettingsViewModel
 import com.hubmoney.app.presentation.transactions.TransactionFormScreen
 import com.hubmoney.app.presentation.transactions.TransactionListScreen
+import com.hubmoney.app.presentation.transactions.TransactionSearchScreen
 import com.hubmoney.app.presentation.transactions.TransactionsViewModel
 import org.koin.compose.KoinApplication
 import org.koin.compose.viewmodel.koinViewModel
@@ -181,6 +183,7 @@ private fun MainShell(
     val accountsViewModel: AccountsViewModel = koinViewModel()
     val categoriesViewModel: CategoriesViewModel = koinViewModel()
     val settingsViewModel: SettingsViewModel = koinViewModel()
+    var hideBalance by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(authViewModel) {
         authViewModel.events.collect { event ->
@@ -279,21 +282,39 @@ private fun MainShell(
                                 restoreState = true
                             }
                         },
-                        onEditTransaction = { id -> navController.navigate(Route.TransactionForm(id)) }
+                        onEditTransaction = { id -> navController.navigate(Route.TransactionForm(id)) },
+                        hideBalance = hideBalance,
+                        onToggleHideBalance = { hideBalance = !hideBalance }
                     )
                 }
 
                 composable<Route.Transactions> {
                     val state by transactionsViewModel.uiState.collectAsState()
+                    LaunchedEffect(Unit) {
+                        transactionsViewModel.clearSearch()
+                    }
                     TransactionListScreen(
                         uiState = state,
                         messages = transactionsViewModel.messages,
                         onPreviousMonth = transactionsViewModel::previousMonth,
                         onNextMonth = transactionsViewModel::nextMonth,
-                        onSearchChange = transactionsViewModel::updateSearchQuery,
+                        onOpenSearch = { navController.navigate(Route.TransactionSearch) },
                         onUpdateFilter = transactionsViewModel::updateFilter,
                         onClearFilter = transactionsViewModel::clearFilter,
                         onAddTransaction = { navController.navigate(Route.TransactionForm(null)) },
+                        onEditTransaction = { id -> navController.navigate(Route.TransactionForm(id)) }
+                    )
+                }
+
+                composable<Route.TransactionSearch> {
+                    val state by transactionsViewModel.uiState.collectAsState()
+                    TransactionSearchScreen(
+                        uiState = state,
+                        onBack = {
+                            transactionsViewModel.clearSearch()
+                            navController.popBackStack()
+                        },
+                        onSearchChange = transactionsViewModel::updateSearchQuery,
                         onEditTransaction = { id -> navController.navigate(Route.TransactionForm(id)) }
                     )
                 }
@@ -340,7 +361,9 @@ private fun MainShell(
                         onToggleShowInactive = accountsViewModel::toggleShowInactive,
                         onSaveAccount = accountsViewModel::saveAccount,
                         onToggleAccountActive = accountsViewModel::toggleAccountActive,
-                        onDeleteAccount = accountsViewModel::deleteAccount
+                        onDeleteAccount = accountsViewModel::deleteAccount,
+                        hideBalance = hideBalance,
+                        onToggleHideBalance = { hideBalance = !hideBalance }
                     )
                 }
 

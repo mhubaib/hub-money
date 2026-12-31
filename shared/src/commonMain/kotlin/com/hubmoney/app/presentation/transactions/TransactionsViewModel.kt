@@ -31,11 +31,89 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+data class TransactionSearchSummary(
+    val totalIncomeMinor: Long = 0L,
+    val totalExpenseMinor: Long = 0L,
+    val totalTransferMinor: Long = 0L
+)
+
+data class TransactionSearchResult(
+    val transactions: List<Transaction> = emptyList(),
+    val summary: TransactionSearchSummary = TransactionSearchSummary()
+)
+
+fun searchTransactions(
+    query: String,
+    allTransactions: List<Transaction>,
+    accounts: List<Account>,
+    categories: List<Category>,
+    subcategories: List<Subcategory>
+): TransactionSearchResult {
+    val trimmed = query.trim().lowercase()
+    if (trimmed.isEmpty()) return TransactionSearchResult()
+
+    val accountMap = accounts.associateBy { it.id }
+    val categoryMap = categories.associateBy { it.id }
+    val subcategoryMap = subcategories.associateBy { it.id }
+
+    val matched = allTransactions
+        .filter { tx ->
+            val haystacks = listOf(
+                tx.note,
+                accountMap[tx.accountId]?.name.orEmpty(),
+                tx.toAccountId?.let { accountMap[it]?.name }.orEmpty(),
+                tx.categoryId?.let { categoryMap[it]?.name }.orEmpty(),
+                tx.subcategoryId?.let { subcategoryMap[it]?.name }.orEmpty()
+            )
+            haystacks.any { it.lowercase().contains(trimmed) }
+        }
+        .sortedByDescending { it.occurredAtEpochMs }
+
+    var income = 0L
+    var expense = 0L
+    var transfer = 0L
+    for (tx in matched) {
+        when (tx.type) {
+            TransactionType.INCOME -> income += tx.amountMinor
+            TransactionType.EXPENSE -> expense += tx.amountMinor
+            TransactionType.TRANSFER -> {
+                transfer += tx.amountMinor
+                // Biaya admin transfer selalu dihitung sebagai pengeluaran.
+                expense += tx.feeMinor
+            }
+        }
+    }
+
+    return TransactionSearchResult(
+        transactions = matched,
+        summary = TransactionSearchSummary(
+            totalIncomeMinor = income,
+            totalExpenseMinor = expense,
+            totalTransferMinor = transfer
+        )
+    )
+}
+
+fun filterMonthTransactions(
+    monthTransactions: List<Transaction>,
+    filter: TransactionFilter
+): List<Transaction> = monthTransactions.filter { tx ->
+    if (filter.type != null && tx.type != filter.type) return@filter false
+    if (filter.accountId != null &&
+        tx.accountId != filter.accountId &&
+        tx.toAccountId != filter.accountId
+    ) return@filter false
+    if (filter.categoryId != null && tx.categoryId != filter.categoryId) return@filter false
+    if (filter.subcategoryId != null && tx.subcategoryId != filter.subcategoryId) return@filter false
+    true
+}
+
 data class TransactionsUiState(
     val isLoading: Boolean = true,
     val selectedYear: Int = DateTimeFormatter.currentYearMonth().first,
     val selectedMonth: Int = DateTimeFormatter.currentYearMonth().second,
     val allTransactions: List<Transaction> = emptyList(),
+    val monthTransactions: List<Transaction> = emptyList(),
     val filteredTransactions: List<Transaction> = emptyList(),
     val accounts: List<Account> = emptyList(),
     val categories: List<Category> = emptyList(),
@@ -50,6 +128,9 @@ data class TransactionsUiState(
         netCashflowMinor = 0L,
         topExpenseCategories = emptyList()
     ),
+    val searchQuery: String = "",
+    val searchResults: List<Transaction> = emptyList(),
+    val searchSummary: TransactionSearchSummary = TransactionSearchSummary(),
     val isSaving: Boolean = false
 )
 
@@ -135,7 +216,19 @@ class TransactionsViewModel(
     }
 
     fun updateSearchQuery(query: String) {
-        updateFilter(_uiState.value.filter.copy(searchQuery = query))
+        _uiState.update { state ->
+            recomputeSearch(state.copy(searchQuery = query))
+        }
+    }
+
+    fun clearSearch() {
+        _uiState.update { state ->
+            state.copy(
+                searchQuery = "",
+                searchResults = emptyList(),
+                searchSummary = TransactionSearchSummary()
+            )
+        }
     }
 
     fun clearFilter() {
@@ -204,34 +297,12 @@ class TransactionsViewModel(
 
     private fun recompute(state: TransactionsUiState): TransactionsUiState {
         val (start, end) = DateTimeFormatter.monthRangeEpochMs(state.selectedYear, state.selectedMonth)
-        val query = state.filter.searchQuery.trim().lowercase()
-        val accountMap = state.accounts.associateBy { it.id }
-        val categoryMap = state.categories.associateBy { it.id }
-        val subcategoryMap = state.subcategories.associateBy { it.id }
 
         val monthTxs = state.allTransactions
             .filter { it.occurredAtEpochMs in start until end }
             .sortedByDescending { it.occurredAtEpochMs }
 
-        val filtered = monthTxs.filter { tx ->
-            if (state.filter.type != null && tx.type != state.filter.type) return@filter false
-            if (state.filter.accountId != null &&
-                tx.accountId != state.filter.accountId &&
-                tx.toAccountId != state.filter.accountId
-            ) return@filter false
-            if (state.filter.categoryId != null && tx.categoryId != state.filter.categoryId) return@filter false
-            if (query.isNotEmpty()) {
-                val haystacks = listOf(
-                    tx.note,
-                    accountMap[tx.accountId]?.name.orEmpty(),
-                    tx.toAccountId?.let { accountMap[it]?.name }.orEmpty(),
-                    tx.categoryId?.let { categoryMap[it]?.name }.orEmpty(),
-                    tx.subcategoryId?.let { subcategoryMap[it]?.name }.orEmpty()
-                )
-                if (haystacks.none { it.lowercase().contains(query) }) return@filter false
-            }
-            true
-        }
+        val filtered = filterMonthTransactions(monthTxs, state.filter)
 
         val summary = calculateMonthlySummary(
             year = state.selectedYear,
@@ -240,9 +311,26 @@ class TransactionsViewModel(
             categories = state.categories
         )
 
+        return recomputeSearch(
+            state.copy(
+                monthTransactions = monthTxs,
+                filteredTransactions = filtered,
+                summary = summary
+            )
+        )
+    }
+
+    private fun recomputeSearch(state: TransactionsUiState): TransactionsUiState {
+        val result = searchTransactions(
+            query = state.searchQuery,
+            allTransactions = state.allTransactions,
+            accounts = state.accounts,
+            categories = state.categories,
+            subcategories = state.subcategories
+        )
         return state.copy(
-            filteredTransactions = filtered,
-            summary = summary
+            searchResults = result.transactions,
+            searchSummary = result.summary
         )
     }
 }
