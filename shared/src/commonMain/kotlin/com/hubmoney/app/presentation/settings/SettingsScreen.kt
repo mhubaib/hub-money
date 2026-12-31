@@ -12,31 +12,31 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,9 +51,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hubmoney.app.core.theme.HubMoneyTheme
+import com.hubmoney.app.core.theme.HubMoneyTokens
+import com.hubmoney.app.core.theme.ThemeMode
+import com.hubmoney.app.core.theme.tabular
+import com.hubmoney.app.core.ui.AppUserAvatar
 import com.hubmoney.app.core.ui.ConfirmDialog
+import com.hubmoney.app.core.ui.EyebrowSectionLabel
+import com.hubmoney.app.core.ui.PillSegmentedSelector
+import com.hubmoney.app.core.ui.StatusPill
+import com.hubmoney.app.core.ui.SurfaceSectionCard
+import com.hubmoney.app.core.ui.TintedIconBadge
+import com.hubmoney.app.core.ui.hubMoneyTopBarColors
 import com.hubmoney.app.core.util.DateTimeFormatter
 import kotlinx.coroutines.flow.SharedFlow
 
@@ -62,15 +77,20 @@ import kotlinx.coroutines.flow.SharedFlow
 fun SettingsScreen(
     uiState: SettingsUiState,
     messages: SharedFlow<String>,
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onOpenCategories: () -> Unit,
     onOpenExportImport: () -> Unit,
     onRecalculateBalances: () -> Unit,
     onSyncFcmToken: () -> Unit,
     onUpdateDailyReminder: (enabled: Boolean, hour: Int, minute: Int) -> Unit,
+    onClearAllTransactions: () -> Unit,
     onSignOut: () -> Unit
 ) {
+    val semantic = HubMoneyTheme.semantic
     val snackbarHostState = remember { SnackbarHostState() }
     var showLogoutDialog by remember { mutableStateOf(false) }
+    var showClearTxDialog by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(messages) {
@@ -78,8 +98,17 @@ fun SettingsScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(title = { Text("Pengaturan") })
+            TopAppBar(
+                colors = hubMoneyTopBarColors(),
+                title = {
+                    Text(
+                        text = "Pengaturan",
+                        style = MaterialTheme.typography.headlineMedium
+                    )
+                }
+            )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
@@ -88,114 +117,175 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             if (uiState.isBusy) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                )
             }
 
-            // Profile card
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            // Profile Card
+            SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
-                    modifier = Modifier.padding(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = CircleShape,
-                        modifier = Modifier.size(52.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(12.dp)
-                        )
-                    }
+                    AppUserAvatar(
+                        displayName = uiState.user?.displayName,
+                        email = uiState.user?.email,
+                        size = 52.dp
+                    )
                     Spacer(Modifier.width(14.dp))
-                    Column {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         Text(
                             text = uiState.user?.displayName?.ifBlank { "Pengguna Hub Money" } ?: "Pengguna",
-                            style = MaterialTheme.typography.titleMedium
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = uiState.user?.email.orEmpty(),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = "Mata uang: IDR (Rupiah)",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
+                        Spacer(Modifier.height(2.dp))
+                        StatusPill(
+                            text = "IDR • Rupiah",
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                 }
             }
 
-            // Data management
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column {
+            // Tampilan / Theme
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                EyebrowSectionLabel(
+                    text = "Tampilan",
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+                SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            TintedIconBadge(
+                                icon = Icons.Rounded.Palette,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Tema Aplikasi",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Pilih terang, gelap, atau ikuti sistem",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        PillSegmentedSelector(
+                            options = ThemeMode.entries,
+                            selected = themeMode,
+                            labelProvider = { it.label },
+                            onSelect = onThemeModeChange
+                        )
+                    }
+                }
+            }
+
+            // Data & Backup
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                EyebrowSectionLabel(
+                    text = "Data & Backup",
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+                SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
                     SettingsMenuRow(
                         icon = Icons.Rounded.Category,
+                        iconTint = MaterialTheme.colorScheme.primary,
                         title = "Kategori & Subkategori",
-                        subtitle = "Atur kategori pemasukan & pengeluaran (aktif/nonaktif)",
+                        subtitle = "Atur kategori pemasukan & pengeluaran",
                         onClick = onOpenCategories
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(
+                        thickness = HubMoneyTokens.HairlineWidth,
+                        color = semantic.borderSubtle,
+                        modifier = Modifier.padding(start = 66.dp, end = 16.dp)
+                    )
                     SettingsMenuRow(
                         icon = Icons.Rounded.ImportExport,
+                        iconTint = semantic.transfer,
                         title = "Export & Import Data",
-                        subtitle = "Backup/restore JSON dan export laporan CSV",
+                        subtitle = "Backup/restore JSON dan export CSV",
                         onClick = onOpenExportImport
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(
+                        thickness = HubMoneyTokens.HairlineWidth,
+                        color = semantic.borderSubtle,
+                        modifier = Modifier.padding(start = 66.dp, end = 16.dp)
+                    )
                     SettingsMenuRow(
                         icon = Icons.Rounded.Refresh,
+                        iconTint = semantic.fee,
                         title = "Hitung Ulang Saldo Akun",
-                        subtitle = "Sinkronkan ulang saldo dari saldo awal & semua transaksi",
+                        subtitle = "Sinkronkan ulang dari saldo awal & transaksi",
                         onClick = onRecalculateBalances
                     )
                 }
             }
 
-            // Notifications & FCM
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column {
+            // Notifikasi
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                EyebrowSectionLabel(
+                    text = "Notifikasi",
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+                SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            Icons.Rounded.NotificationsActive,
-                            contentDescription = null,
+                        TintedIconBadge(
+                            icon = Icons.Rounded.NotificationsActive,
                             tint = MaterialTheme.colorScheme.primary
                         )
                         Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Pengingat Catat Harian", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                text = "Notifikasi lokal setiap hari pukul ${
+                                text = "Pengingat Catat Harian",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Setiap hari pukul ${
                                     DateTimeFormatter.formatTimePair(
                                         uiState.notificationPreferences.reminderHour,
                                         uiState.notificationPreferences.reminderMinute
                                     )
                                 }",
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyMedium.tabular(),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -210,50 +300,88 @@ fun SettingsScreen(
                             }
                         )
                     }
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(
+                        thickness = HubMoneyTokens.HairlineWidth,
+                        color = semantic.borderSubtle,
+                        modifier = Modifier.padding(start = 66.dp, end = 16.dp)
+                    )
                     SettingsMenuRow(
                         icon = Icons.Rounded.Schedule,
+                        iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
                         title = "Ubah Jam Pengingat",
-                        subtitle = DateTimeFormatter.formatTimePair(
-                            uiState.notificationPreferences.reminderHour,
-                            uiState.notificationPreferences.reminderMinute
-                        ),
+                        subtitle = "Atur waktu pengingat harian Anda",
+                        trailing = {
+                            StatusPill(
+                                text = DateTimeFormatter.formatTimePair(
+                                    uiState.notificationPreferences.reminderHour,
+                                    uiState.notificationPreferences.reminderMinute
+                                ),
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            )
+                        },
                         onClick = { showTimePicker = true }
                     )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                    HorizontalDivider(
+                        thickness = HubMoneyTokens.HairlineWidth,
+                        color = semantic.borderSubtle,
+                        modifier = Modifier.padding(start = 66.dp, end = 16.dp)
+                    )
                     SettingsMenuRow(
                         icon = Icons.Rounded.Sync,
+                        iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
                         title = "Sinkronkan Token FCM",
                         subtitle = uiState.fcmTokenPreview?.let { "Token: ${it.take(18)}..." }
-                            ?: "Perbarui registrasi push notification perangkat ini",
+                            ?: "Perbarui registrasi push notification",
                         onClick = onSyncFcmToken
                     )
                 }
             }
 
-            // Logout
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                SettingsMenuRow(
-                    icon = Icons.AutoMirrored.Rounded.Logout,
-                    title = "Keluar dari Akun",
-                    subtitle = "Akhiri sesi Hub Money di perangkat ini",
-                    tint = MaterialTheme.colorScheme.error,
-                    onClick = { showLogoutDialog = true }
+            // Zona Bahaya
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                EyebrowSectionLabel(
+                    text = "Zona Bahaya",
+                    modifier = Modifier.padding(start = 4.dp)
                 )
+                SurfaceSectionCard(
+                    borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.35f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    SettingsMenuRow(
+                        icon = Icons.Rounded.DeleteSweep,
+                        iconTint = MaterialTheme.colorScheme.error,
+                        title = "Hapus Semua Transaksi",
+                        subtitle = "Akun & kategori tetap aman, saldo direset ke awal",
+                        titleColor = MaterialTheme.colorScheme.error,
+                        showChevron = false,
+                        onClick = { showClearTxDialog = true }
+                    )
+                    HorizontalDivider(
+                        thickness = HubMoneyTokens.HairlineWidth,
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.18f),
+                        modifier = Modifier.padding(start = 66.dp, end = 16.dp)
+                    )
+                    SettingsMenuRow(
+                        icon = Icons.AutoMirrored.Rounded.Logout,
+                        iconTint = MaterialTheme.colorScheme.error,
+                        title = "Keluar dari Akun",
+                        subtitle = "Akhiri sesi Hub Money di perangkat ini",
+                        titleColor = MaterialTheme.colorScheme.error,
+                        showChevron = false,
+                        onClick = { showLogoutDialog = true }
+                    )
+                }
             }
 
-            Spacer(Modifier.height(4.dp))
             Text(
-                text = "Hub Money v1.0.0 • KMP + Compose Multiplatform + Firebase",
+                text = "Hub Money • Versi 1.0.0",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.CenterHorizontally)
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(top = 4.dp, bottom = 16.dp)
             )
-            Spacer(Modifier.height(16.dp))
         }
     }
 
@@ -279,6 +407,17 @@ fun SettingsScreen(
         )
     }
 
+    if (showClearTxDialog) {
+        ClearTransactionsConfirmDialog(
+            isBusy = uiState.isBusy,
+            onConfirm = {
+                showClearTxDialog = false
+                onClearAllTransactions()
+            },
+            onDismiss = { showClearTxDialog = false }
+        )
+    }
+
     if (showLogoutDialog) {
         ConfirmDialog(
             title = "Keluar dari Hub Money?",
@@ -295,34 +434,105 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun ClearTransactionsConfirmDialog(
+    isBusy: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var confirmationText by remember { mutableStateOf("") }
+    val isConfirmed = confirmationText.trim() == "HAPUS"
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Hapus Semua Transaksi?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Seluruh riwayat transaksi akan dihapus permanen dan saldo setiap akun akan direset ke saldo awal. Akun, kategori, dan subkategori tetap tersimpan.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Ketik HAPUS untuk mengonfirmasi:",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                OutlinedTextField(
+                    value = confirmationText,
+                    onValueChange = { confirmationText = it },
+                    placeholder = { Text("HAPUS") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    isError = confirmationText.isNotEmpty() && !isConfirmed,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = isConfirmed && !isBusy,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                onClick = onConfirm
+            ) {
+                Text("Hapus Semua")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Batal")
+            }
+        }
+    )
+}
+
+@Composable
 private fun SettingsMenuRow(
     icon: ImageVector,
+    iconTint: Color,
     title: String,
     subtitle: String,
-    tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.primary,
+    titleColor: Color = MaterialTheme.colorScheme.onSurface,
+    showChevron: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = tint)
+        TintedIconBadge(icon = icon, tint = iconTint)
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Icon(
-            Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            trailing()
+        } else if (showChevron) {
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
     }
 }

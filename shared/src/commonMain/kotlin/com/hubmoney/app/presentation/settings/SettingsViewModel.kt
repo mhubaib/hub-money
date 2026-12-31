@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.hubmoney.app.core.util.AppResult
 import com.hubmoney.app.core.util.DateTimeFormatter
 import com.hubmoney.app.core.util.currentEpochMs
+import com.hubmoney.app.data.repository.cancelPlatformDailyReminder
+import com.hubmoney.app.data.repository.schedulePlatformDailyReminder
 import com.hubmoney.app.domain.model.ImportMode
 import com.hubmoney.app.domain.model.ImportPreview
 import com.hubmoney.app.domain.model.ImportResult
@@ -12,10 +14,12 @@ import com.hubmoney.app.domain.model.NotificationPreferences
 import com.hubmoney.app.domain.model.UserProfile
 import com.hubmoney.app.domain.repository.AuthRepository
 import com.hubmoney.app.domain.repository.NotificationRepository
+import com.hubmoney.app.domain.usecase.ClearAllTransactionsUseCase
 import com.hubmoney.app.domain.usecase.ExecuteBackupImportUseCase
 import com.hubmoney.app.domain.usecase.ExportBackupJsonUseCase
 import com.hubmoney.app.domain.usecase.ExportTransactionsCsvUseCase
 import com.hubmoney.app.domain.usecase.PreviewBackupImportUseCase
+import com.hubmoney.app.domain.usecase.PreviewCsvImportUseCase
 import com.hubmoney.app.domain.usecase.RecalculateAccountBalancesUseCase
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,8 +45,10 @@ class SettingsViewModel(
     private val exportBackupJson: ExportBackupJsonUseCase,
     private val exportTransactionsCsv: ExportTransactionsCsvUseCase,
     private val previewBackupImport: PreviewBackupImportUseCase,
+    private val previewCsvImport: PreviewCsvImportUseCase,
     private val executeBackupImport: ExecuteBackupImportUseCase,
-    private val recalculateBalances: RecalculateAccountBalancesUseCase
+    private val recalculateBalances: RecalculateAccountBalancesUseCase,
+    private val clearAllTransactionsUseCase: ClearAllTransactionsUseCase
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -58,6 +64,11 @@ class SettingsViewModel(
                 if (user != null) {
                     val prefs = notificationRepository.getDailyReminderPreferences(user.uid)
                     _uiState.update { it.copy(notificationPreferences = prefs) }
+                    if (prefs.dailyReminderEnabled) {
+                        schedulePlatformDailyReminder(prefs.reminderHour, prefs.reminderMinute)
+                    } else {
+                        cancelPlatformDailyReminder()
+                    }
                 }
             }
         }
@@ -151,6 +162,36 @@ class SettingsViewModel(
             _uiState.update { it.copy(isBusy = true, lastImportResult = null) }
             when (val res = previewBackupImport(uid, rawJson)) {
                 is AppResult.Success -> _uiState.update { it.copy(pendingImportPreview = res.data) }
+                is AppResult.Error -> _messages.emit(res.message)
+            }
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+
+    fun onCsvFilePicked(rawCsv: String) {
+        val uid = _uiState.value.user?.uid ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, lastImportResult = null) }
+            when (val res = previewCsvImport(uid, rawCsv)) {
+                is AppResult.Success -> _uiState.update { it.copy(pendingImportPreview = res.data) }
+                is AppResult.Error -> _messages.emit(res.message)
+            }
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+
+    fun clearAllTransactions() {
+        val uid = _uiState.value.user?.uid ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, lastImportResult = null) }
+            when (val res = clearAllTransactionsUseCase(uid)) {
+                is AppResult.Success -> {
+                    val count = res.data
+                    _messages.emit(
+                        if (count > 0) "$count transaksi dihapus. Saldo akun direset ke saldo awal."
+                        else "Tidak ada transaksi untuk dihapus. Saldo akun telah disinkronkan."
+                    )
+                }
                 is AppResult.Error -> _messages.emit(res.message)
             }
             _uiState.update { it.copy(isBusy = false) }

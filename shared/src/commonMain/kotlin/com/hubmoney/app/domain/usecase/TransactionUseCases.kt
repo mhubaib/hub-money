@@ -250,3 +250,18 @@ class CalculateMonthlySummaryUseCase {
         )
     }
 }
+
+class ClearAllTransactionsUseCase(
+    private val transactionRepository: TransactionRepository,
+    private val recalculateAccountBalances: RecalculateAccountBalancesUseCase
+) {
+    suspend operator fun invoke(uid: String): AppResult<Int> {
+        val deletedCount = when (val res = transactionRepository.deleteAllTransactions(uid)) {
+            is AppResult.Success -> res.data
+            is AppResult.Error -> return res
+        }
+        val recalcRes = recalculateAccountBalances(uid)
+        if (recalcRes is AppResult.Error) return recalcRes
+        return AppResult.Success(deletedCount)
+    }
+}

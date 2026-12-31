@@ -1,39 +1,47 @@
 package com.hubmoney.app.presentation.transactions
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -49,13 +57,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.hubmoney.app.core.theme.HubMoneyColors
+import com.hubmoney.app.core.theme.HubMoneyTheme
+import com.hubmoney.app.core.theme.HubMoneyTokens
+import com.hubmoney.app.core.theme.tabular
 import com.hubmoney.app.core.ui.EmptyStateView
 import com.hubmoney.app.core.ui.LoadingScreen
+import com.hubmoney.app.core.ui.SurfaceSectionCard
+import com.hubmoney.app.core.ui.hubMoneyTopBarColors
 import com.hubmoney.app.core.util.DateTimeFormatter
 import com.hubmoney.app.core.util.IdrFormatter
+import com.hubmoney.app.domain.model.Transaction
 import com.hubmoney.app.domain.model.TransactionFilter
 import com.hubmoney.app.domain.model.TransactionType
 import kotlinx.coroutines.flow.SharedFlow
@@ -73,6 +90,7 @@ fun TransactionListScreen(
     onAddTransaction: () -> Unit,
     onEditTransaction: (String) -> Unit
 ) {
+    val semantic = HubMoneyTheme.semantic
     val snackbarHostState = remember { SnackbarHostState() }
     var showFilterDialog by remember { mutableStateOf(false) }
 
@@ -95,23 +113,57 @@ fun TransactionListScreen(
         uiState.filter.categoryId != null
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Transaksi") },
+                colors = hubMoneyTopBarColors(),
+                title = {
+                    Text(
+                        text = "Transaksi",
+                        style = MaterialTheme.typography.headlineMedium
+                    )
+                },
                 actions = {
-                    IconButton(onClick = { showFilterDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.FilterList,
-                            contentDescription = "Filter transaksi",
-                            tint = if (hasActiveFilter) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                        )
+                    Box(modifier = Modifier.padding(end = 6.dp)) {
+                        IconButton(onClick = { showFilterDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.FilterList,
+                                contentDescription = "Filter transaksi",
+                                tint = if (hasActiveFilter) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                        if (hasActiveFilter) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 10.dp, end = 10.dp)
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            )
+                        }
                     }
                 }
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onAddTransaction) {
-                Icon(Icons.Rounded.Add, contentDescription = "Tambah transaksi")
+            if (!uiState.isLoading) {
+                FloatingActionButton(
+                    onClick = onAddTransaction,
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 2.dp,
+                        pressedElevation = 4.dp
+                    )
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Tambah transaksi")
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -126,126 +178,187 @@ fun TransactionListScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // Pemilih bulan
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                IconButton(onClick = onPreviousMonth) {
-                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "Bulan sebelumnya")
-                }
-                Text(
-                    text = DateTimeFormatter.formatMonthYear(uiState.selectedYear, uiState.selectedMonth),
-                    style = MaterialTheme.typography.titleMedium
-                )
-                IconButton(onClick = onNextMonth) {
-                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Bulan berikutnya")
-                }
-            }
-
-            // Kartu ringkasan bulanan
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    SummaryMiniColumn("Masuk", uiState.summary.totalIncomeMinor, HubMoneyColors.IncomeGreen)
-                    SummaryMiniColumn("Keluar", uiState.summary.totalExpenseMinor, HubMoneyColors.ExpenseRed)
-                    SummaryMiniColumn("Admin", uiState.summary.totalTransferFeeMinor, HubMoneyColors.FeeAmber)
-                }
-            }
-
-            // Kolom pencarian
-            OutlinedTextField(
-                value = uiState.filter.searchQuery,
-                onValueChange = onSearchChange,
-                placeholder = { Text("Cari catatan, akun, kategori...") },
-                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (uiState.filter.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchChange("") }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Hapus pencarian")
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            // Month Switcher Pill
+            MonthSwitcherPill(
+                label = DateTimeFormatter.formatMonthYear(uiState.selectedYear, uiState.selectedMonth),
+                onPrevious = onPreviousMonth,
+                onNext = onNextMonth,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
 
-            if (hasActiveFilter) {
+            Spacer(Modifier.height(10.dp))
+
+            // Unified Monthly Summary Strip
+            SurfaceSectionCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                        .height(IntrinsicSize.Min)
+                        .padding(vertical = 12.dp, horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Filter aktif",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
+                    SummaryMiniColumn(
+                        label = "Masuk",
+                        amountMinor = uiState.summary.totalIncomeMinor,
+                        color = semantic.income,
+                        modifier = Modifier.weight(1f)
                     )
-                    TextButton(onClick = onClearFilter) {
-                        Text("Reset Filter")
+                    Box(
+                        modifier = Modifier
+                            .width(HubMoneyTokens.HairlineWidth)
+                            .fillMaxHeight()
+                            .background(semantic.borderSubtle)
+                    )
+                    SummaryMiniColumn(
+                        label = "Keluar",
+                        amountMinor = uiState.summary.totalExpenseMinor,
+                        color = semantic.expense,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(HubMoneyTokens.HairlineWidth)
+                            .fillMaxHeight()
+                            .background(semantic.borderSubtle)
+                    )
+                    SummaryMiniColumn(
+                        label = "Admin",
+                        amountMinor = uiState.summary.totalTransferFeeMinor,
+                        color = semantic.fee,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Borderless Search Pill
+            SearchPillBar(
+                query = uiState.filter.searchQuery,
+                onQueryChange = onSearchChange,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+
+            // Inline Active Filter Chips
+            if (hasActiveFilter) {
+                Spacer(Modifier.height(8.dp))
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    uiState.filter.type?.let { type ->
+                        item(key = "filter_type") {
+                            RemovableFilterChip(
+                                label = type.label,
+                                onRemove = { onUpdateFilter(uiState.filter.copy(type = null)) }
+                            )
+                        }
+                    }
+                    uiState.filter.accountId?.let { accId ->
+                        val name = accountsById[accId]?.name ?: "Akun"
+                        item(key = "filter_account") {
+                            RemovableFilterChip(
+                                label = name,
+                                onRemove = { onUpdateFilter(uiState.filter.copy(accountId = null)) }
+                            )
+                        }
+                    }
+                    uiState.filter.categoryId?.let { catId ->
+                        val name = categoriesById[catId]?.name ?: "Kategori"
+                        item(key = "filter_category") {
+                            RemovableFilterChip(
+                                label = name,
+                                onRemove = { onUpdateFilter(uiState.filter.copy(categoryId = null)) }
+                            )
+                        }
+                    }
+                    item(key = "filter_reset") {
+                        Text(
+                            text = "Reset",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(onClick = onClearFilter)
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        )
                     }
                 }
             }
 
+            Spacer(Modifier.height(12.dp))
+
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 96.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 96.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 if (groupedByDate.isEmpty()) {
                     item {
-                        EmptyStateView(
-                            title = "Belum ada transaksi",
-                            subtitle = "Tidak ada transaksi pada bulan atau filter ini. Tap + untuk mulai mencatat.",
-                            icon = Icons.Rounded.ReceiptLong,
-                            actionLabel = "Catat Transaksi",
-                            onAction = onAddTransaction
-                        )
+                        SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
+                            EmptyStateView(
+                                title = "Belum ada transaksi",
+                                subtitle = "Tidak ada catatan pada bulan atau filter ini.",
+                                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
+                                compact = true,
+                                actionLabel = "Catat Transaksi",
+                                onAction = onAddTransaction
+                            )
+                        }
                     }
                 } else {
                     groupedByDate.forEach { (date, txs) ->
-                        item(key = "header_$date") {
-                            Surface(
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = DateTimeFormatter.formatDateLong(date),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                                )
+                        val dailyNet = calculateDailyNet(txs)
+                        item(key = "group_$date") {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = DateTimeFormatter.formatDateLong(date),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    val netColor = when {
+                                        dailyNet > 0L -> semantic.income
+                                        dailyNet < 0L -> semantic.expense
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                    Text(
+                                        text = IdrFormatter.format(dailyNet, showSign = dailyNet > 0L),
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold).tabular(),
+                                        color = netColor
+                                    )
+                                }
+
+                                SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
+                                    txs.forEachIndexed { idx, tx ->
+                                        TransactionRow(
+                                            transaction = tx,
+                                            accountsById = accountsById,
+                                            categoriesById = categoriesById,
+                                            subcategoriesById = subcategoriesById,
+                                            onClick = { onEditTransaction(tx.id) }
+                                        )
+                                        if (idx < txs.lastIndex) {
+                                            HorizontalDivider(
+                                                thickness = HubMoneyTokens.HairlineWidth,
+                                                color = semantic.borderSubtle,
+                                                modifier = Modifier.padding(horizontal = 16.dp)
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        }
-                        items(txs, key = { it.id }) { tx ->
-                            TransactionRow(
-                                transaction = tx,
-                                accountsById = accountsById,
-                                categoriesById = categoriesById,
-                                subcategoriesById = subcategoriesById,
-                                onClick = { onEditTransaction(tx.id) }
-                            )
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-                                modifier = Modifier.padding(horizontal = 16.dp)
-                            )
                         }
                     }
                 }
@@ -265,19 +378,177 @@ fun TransactionListScreen(
     }
 }
 
+private fun calculateDailyNet(transactions: List<Transaction>): Long =
+    transactions.sumOf { tx ->
+        when (tx.type) {
+            TransactionType.INCOME -> tx.amountMinor
+            TransactionType.EXPENSE -> -tx.amountMinor
+            TransactionType.TRANSFER -> -tx.feeMinor
+        }
+    }
+
 @Composable
-private fun SummaryMiniColumn(label: String, amountMinor: Long, color: androidx.compose.ui.graphics.Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun MonthSwitcherPill(
+    label: String,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 0.dp,
+        border = BorderStroke(HubMoneyTokens.HairlineWidth, HubMoneyTheme.semantic.borderSubtle)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            IconButton(onClick = onPrevious, modifier = Modifier.size(38.dp)) {
+                Icon(
+                    Icons.Rounded.ChevronLeft,
+                    contentDescription = "Bulan sebelumnya",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            IconButton(onClick = onNext, modifier = Modifier.size(38.dp)) {
+                Icon(
+                    Icons.Rounded.ChevronRight,
+                    contentDescription = "Bulan berikutnya",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchPillBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(HubMoneyTokens.PillRadius),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(19.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Box(modifier = Modifier.weight(1f)) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "Cari catatan, akun, kategori...",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (query.isNotEmpty()) {
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Hapus pencarian",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .clickable { onQueryChange("") }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemovableFilterChip(
+    label: String,
+    onRemove: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(HubMoneyTokens.PillRadius),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        border = BorderStroke(HubMoneyTokens.HairlineWidth, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        modifier = Modifier
+            .clip(RoundedCornerShape(HubMoneyTokens.PillRadius))
+            .clickable(onClick = onRemove)
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 11.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = "Hapus filter $label",
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(14.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SummaryMiniColumn(
+    label: String,
+    amountMinor: Long,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
         Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
+            text = label.uppercase(),
+            style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(3.dp))
         Text(
             text = IdrFormatter.format(amountMinor),
-            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-            color = color
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold).tabular(),
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -348,15 +619,18 @@ private fun TransactionFilterDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
-                onApply(
-                    uiState.filter.copy(
-                        type = selectedType,
-                        accountId = selectedAccountId,
-                        categoryId = selectedCategoryId
+            Button(
+                onClick = {
+                    onApply(
+                        uiState.filter.copy(
+                            type = selectedType,
+                            accountId = selectedAccountId,
+                            categoryId = selectedCategoryId
+                        )
                     )
-                )
-            }) {
+                },
+                shape = RoundedCornerShape(12.dp)
+            ) {
                 Text("Terapkan")
             }
         },

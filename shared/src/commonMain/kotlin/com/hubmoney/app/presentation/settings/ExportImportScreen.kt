@@ -1,5 +1,7 @@
 package com.hubmoney.app.presentation.settings
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,9 +22,8 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -31,6 +33,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -43,8 +46,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.hubmoney.app.core.theme.HubMoneyTheme
+import com.hubmoney.app.core.theme.HubMoneyTokens
+import com.hubmoney.app.core.theme.tabular
+import com.hubmoney.app.core.ui.EyebrowSectionLabel
+import com.hubmoney.app.core.ui.StatusPill
+import com.hubmoney.app.core.ui.SurfaceSectionCard
+import com.hubmoney.app.core.ui.TintedIconBadge
+import com.hubmoney.app.core.ui.hubMoneyTopBarColors
 import com.hubmoney.app.domain.model.ImportMode
 import com.hubmoney.app.domain.model.ImportPreview
 import io.github.vinceglb.filekit.dialogs.FileKitDialogSettings
@@ -66,9 +78,11 @@ fun ExportImportScreen(
     onPrepareJsonExport: (onReady: (baseName: String, content: String) -> Unit) -> Unit,
     onPrepareCsvExport: (onReady: (baseName: String, content: String) -> Unit) -> Unit,
     onJsonFilePicked: (rawJson: String) -> Unit,
+    onCsvFilePicked: (rawCsv: String) -> Unit,
     onDismissPreview: () -> Unit,
     onConfirmImport: (ImportMode) -> Unit
 ) {
+    val semantic = HubMoneyTheme.semantic
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var pendingSaveContent by remember { mutableStateOf<String?>(null) }
@@ -112,10 +126,33 @@ fun ExportImportScreen(
         }
     }
 
+    val csvPickerLauncher = rememberFilePickerLauncher(
+        type = FileKitType.File(extensions = listOf("csv")),
+        dialogSettings = FileKitDialogSettings.createDefault()
+    ) { file ->
+        if (file != null) {
+            scope.launch {
+                try {
+                    val content = file.readString()
+                    onCsvFilePicked(content)
+                } catch (e: Exception) {
+                    snackbarHostState.showSnackbar("Gagal membaca file CSV: ${e.message ?: "error"}")
+                }
+            }
+        }
+    }
+
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Export & Import Data") },
+                colors = hubMoneyTopBarColors(),
+                title = {
+                    Text(
+                        text = "Export & Import Data",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
@@ -130,120 +167,247 @@ fun ExportImportScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             if (uiState.isBusy) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                )
             }
 
-            // Export Card
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("Export Data", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "Simpan salinan penuh berformat JSON untuk restore, atau export laporan transaksi CSV untuk dibuka di Excel / Google Sheets.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Button(
-                        enabled = !uiState.isBusy,
-                        onClick = {
-                            onPrepareJsonExport { baseName, content ->
-                                pendingSaveContent = content
-                                fileSaverLauncher.launch(
-                                    suggestedName = baseName,
-                                    defaultExtension = "json"
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Export Backup Penuh (.json)")
-                    }
-                    OutlinedButton(
-                        enabled = !uiState.isBusy,
-                        onClick = {
-                            onPrepareCsvExport { baseName, content ->
-                                pendingSaveContent = content
-                                fileSaverLauncher.launch(
-                                    suggestedName = baseName,
-                                    defaultExtension = "csv"
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.TableChart, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Export Laporan Transaksi (.csv)")
-                    }
-                }
-            }
-
-            // Import Card
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("Import Backup JSON", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "Pilih file .json hasil export Hub Money. Anda akan melihat ringkasan sebelum data diterapkan dan saldo akun dihitung ulang otomatis.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Button(
-                        enabled = !uiState.isBusy,
-                        onClick = { jsonPickerLauncher.launch() },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.FileUpload, contentDescription = null)
-                        Spacer(Modifier.width(8.dp))
-                        Text("Pilih File Backup (.json)")
-                    }
-                }
-            }
-
-            // Last Import Result
-            uiState.lastImportResult?.let { result ->
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+            // Export Section
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                EyebrowSectionLabel(
+                    text = "Export Data",
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+                SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            "Hasil Import Terakhir (${result.mode.label})",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Text("• Akun diimpor: ${result.importedAccounts}", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text("• Kategori diimpor: ${result.importedCategories}", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text("• Subkategori diimpor: ${result.importedSubcategories}", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text("• Transaksi diimpor: ${result.importedTransactions}", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        if (result.skippedItems > 0) {
-                            Text("• Item dilewati (duplikat): ${result.skippedItems}", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            TintedIconBadge(
+                                icon = Icons.Rounded.Download,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Backup Penuh (.json)", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "Simpan seluruh akun, kategori, dan transaksi untuk restore.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Button(
+                            enabled = !uiState.isBusy,
+                            onClick = {
+                                onPrepareJsonExport { baseName, content ->
+                                    pendingSaveContent = content
+                                    fileSaverLauncher.launch(
+                                        suggestedName = baseName,
+                                        defaultExtension = "json"
+                                    )
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                        ) {
+                            Text("Export Backup JSON")
+                        }
+                    }
+
+                    HorizontalDivider(
+                        thickness = HubMoneyTokens.HairlineWidth,
+                        color = semantic.borderSubtle
+                    )
+
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            TintedIconBadge(
+                                icon = Icons.Rounded.TableChart,
+                                tint = semantic.transfer
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Laporan Transaksi (.csv)", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "Cocok dibuka di Excel atau Google Sheets untuk analisis.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            enabled = !uiState.isBusy,
+                            onClick = {
+                                onPrepareCsvExport { baseName, content ->
+                                    pendingSaveContent = content
+                                    fileSaverLauncher.launch(
+                                        suggestedName = baseName,
+                                        defaultExtension = "csv"
+                                    )
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(HubMoneyTokens.HairlineWidth, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                        ) {
+                            Text("Export Laporan CSV")
                         }
                     }
                 }
             }
+
+            // Restore Section
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                EyebrowSectionLabel(
+                    text = "Restore Data",
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+                SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            TintedIconBadge(
+                                icon = Icons.Rounded.FileUpload,
+                                tint = semantic.fee
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Import Backup JSON", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "Pilih file .json Hub Money. Ringkasan akan tampil sebelum diterapkan dan saldo dihitung ulang otomatis.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Button(
+                            enabled = !uiState.isBusy,
+                            onClick = { jsonPickerLauncher.launch() },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                        ) {
+                            Text("Pilih File Backup (.json)")
+                        }
+                    }
+
+                    HorizontalDivider(
+                        thickness = HubMoneyTokens.HairlineWidth,
+                        color = semantic.borderSubtle
+                    )
+
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            TintedIconBadge(
+                                icon = Icons.Rounded.TableChart,
+                                tint = semantic.transfer
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Import Laporan CSV", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    text = "Gunakan file .csv hasil export Hub Money. Akun/kategori baru dibuat otomatis dan duplikat terdeteksi.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            enabled = !uiState.isBusy,
+                            onClick = { csvPickerLauncher.launch() },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(HubMoneyTokens.HairlineWidth, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                        ) {
+                            Text("Pilih File CSV (.csv)")
+                        }
+                    }
+                }
+            }
+
+            // Last Import Result (2x2 metrics grid)
+            uiState.lastImportResult?.let { result ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EyebrowSectionLabel(
+                        text = "Hasil Import Terakhir",
+                        modifier = Modifier.padding(start = 4.dp)
+                    )
+                    SurfaceSectionCard(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Ringkasan Import",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                StatusPill(
+                                    text = result.mode.label,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                ImportStatCell("Akun", result.importedAccounts, Modifier.weight(1f))
+                                ImportStatCell("Kategori", result.importedCategories, Modifier.weight(1f))
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                ImportStatCell("Subkategori", result.importedSubcategories, Modifier.weight(1f))
+                                ImportStatCell("Transaksi", result.importedTransactions, Modifier.weight(1f))
+                            }
+                            if (result.skippedItems > 0) {
+                                StatusPill(
+                                    text = "${result.skippedItems} item duplikat dilewati",
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
         }
     }
 
@@ -253,6 +417,30 @@ fun ExportImportScreen(
             onDismiss = onDismissPreview,
             onConfirm = onConfirmImport
         )
+    }
+}
+
+@Composable
+private fun ImportStatCell(label: String, count: Int, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(HubMoneyTokens.HairlineWidth, HubMoneyTheme.semantic.borderSubtle)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(
+                text = label.uppercase(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.titleLarge.tabular(),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
     }
 }
 
@@ -268,52 +456,92 @@ private fun ImportPreviewDialog(
         onDismissRequest = onDismiss,
         title = { Text("Konfirmasi Import Backup") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
-                    "Isi file backup (Skema v${preview.payload.schemaVersion}):",
+                    "Isi file import (Skema v${preview.payload.schemaVersion})",
                     style = MaterialTheme.typography.labelLarge
                 )
-                Text("• Akun: ${preview.payload.accounts.size} (${preview.newAccountsCount} baru, ${preview.skippedAccountsCount} ada)")
-                Text("• Kategori: ${preview.payload.categories.size} (${preview.newCategoriesCount} baru, ${preview.skippedCategoriesCount} ada)")
-                Text("• Subkategori: ${preview.payload.subcategories.size} (${preview.newSubcategoriesCount} baru, ${preview.skippedSubcategoriesCount} ada)")
-                Text("• Transaksi: ${preview.payload.transactions.size} (${preview.newTransactionsCount} baru, ${preview.skippedTransactionsCount} ada)")
+                SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
+                    PreviewCountRow("Akun", preview.newAccountsCount, preview.skippedAccountsCount)
+                    HorizontalDivider(thickness = HubMoneyTokens.HairlineWidth, color = HubMoneyTheme.semantic.borderSubtle)
+                    PreviewCountRow("Kategori", preview.newCategoriesCount, preview.skippedCategoriesCount)
+                    HorizontalDivider(thickness = HubMoneyTokens.HairlineWidth, color = HubMoneyTheme.semantic.borderSubtle)
+                    PreviewCountRow("Subkategori", preview.newSubcategoriesCount, preview.skippedSubcategoriesCount)
+                    HorizontalDivider(thickness = HubMoneyTokens.HairlineWidth, color = HubMoneyTheme.semantic.borderSubtle)
+                    PreviewCountRow("Transaksi", preview.newTransactionsCount, preview.skippedTransactionsCount)
+                }
 
                 if (preview.warnings.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    preview.warnings.forEach { w ->
-                        Text(
-                            text = "Catatan: $w",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.tertiary
-                        )
+                    val shownWarnings = preview.warnings.take(5)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        shownWarnings.forEach { w ->
+                            Text(
+                                text = "Catatan: $w",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = HubMoneyTheme.semantic.fee
+                            )
+                        }
+                        if (preview.warnings.size > shownWarnings.size) {
+                            Text(
+                                text = "+${preview.warnings.size - shownWarnings.size} catatan lainnya",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
 
-                Spacer(Modifier.height(8.dp))
-                Text("Pilih Mode Import:", style = MaterialTheme.typography.labelLarge)
-                ImportMode.entries.forEach { mode ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        RadioButton(
-                            selected = selectedMode == mode,
-                            onClick = { selectedMode = mode }
-                        )
-                        Column {
-                            Text(mode.label, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                mode.description,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                Spacer(Modifier.height(2.dp))
+                Text("Pilih Mode Import", style = MaterialTheme.typography.labelLarge)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ImportMode.entries.forEach { mode ->
+                        val selected = selectedMode == mode
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f)
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            border = BorderStroke(
+                                if (selected) 1.5.dp else HubMoneyTokens.HairlineWidth,
+                                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else HubMoneyTheme.semantic.borderSubtle
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { selectedMode = mode }
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                RadioButton(
+                                    selected = selected,
+                                    onClick = { selectedMode = mode }
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(mode.label, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        mode.description,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(selectedMode) }) {
+            Button(
+                onClick = { onConfirm(selectedMode) },
+                shape = RoundedCornerShape(12.dp)
+            ) {
                 Text("Jalankan Import")
             }
         },
@@ -321,4 +549,22 @@ private fun ImportPreviewDialog(
             TextButton(onClick = onDismiss) { Text("Batal") }
         }
     )
+}
+
+@Composable
+private fun PreviewCountRow(label: String, newCount: Int, skippedCount: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            text = if (skippedCount > 0) "$newCount baru • $skippedCount ada" else "$newCount baru",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold).tabular(),
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }

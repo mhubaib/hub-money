@@ -1,8 +1,10 @@
 package com.hubmoney.app.presentation.categories
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,22 +27,19 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -55,7 +54,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hubmoney.app.core.theme.HubMoneyTheme
+import com.hubmoney.app.core.theme.HubMoneyTokens
 import com.hubmoney.app.core.ui.CategoryBadgeIcon
 import com.hubmoney.app.core.ui.ColorPickerRow
 import com.hubmoney.app.core.ui.ConfirmDialog
@@ -63,7 +66,10 @@ import com.hubmoney.app.core.ui.EmptyStateView
 import com.hubmoney.app.core.ui.IconCatalog
 import com.hubmoney.app.core.ui.IconPickerGrid
 import com.hubmoney.app.core.ui.LoadingScreen
+import com.hubmoney.app.core.ui.PillSegmentedSelector
 import com.hubmoney.app.core.ui.StatusPill
+import com.hubmoney.app.core.ui.SurfaceSectionCard
+import com.hubmoney.app.core.ui.hubMoneyTopBarColors
 import com.hubmoney.app.domain.model.Category
 import com.hubmoney.app.domain.model.CategoryType
 import com.hubmoney.app.domain.model.CategoryWithSubcategories
@@ -112,15 +118,35 @@ fun CategoriesScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(title = { Text("Kategori & Subkategori") })
+            TopAppBar(
+                colors = hubMoneyTopBarColors(),
+                title = {
+                    Text(
+                        text = "Kategori & Subkategori",
+                        style = MaterialTheme.typography.headlineMedium
+                    )
+                }
+            )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = {
-                editingCategory = null
-                showCategoryDialog = true
-            }) {
-                Icon(Icons.Rounded.Add, contentDescription = "Tambah kategori")
+            if (!uiState.isLoading) {
+                FloatingActionButton(
+                    onClick = {
+                        editingCategory = null
+                        showCategoryDialog = true
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 2.dp,
+                        pressedElevation = 4.dp
+                    )
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Tambah kategori")
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -135,46 +161,64 @@ fun CategoriesScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            SingleChoiceSegmentedButtonRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            ) {
-                CategoryType.entries.forEachIndexed { index, type ->
-                    SegmentedButton(
-                        selected = uiState.selectedType == type,
-                        onClick = { onSelectType(type) },
-                        shape = SegmentedButtonDefaults.itemShape(index, CategoryType.entries.size)
-                    ) {
-                        Text(type.label)
-                    }
-                }
-            }
-
-            Text(
-                text = "Nonaktifkan kategori/subkategori untuk menyembunyikannya dari transaksi baru tanpa merusak riwayat lama.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            PillSegmentedSelector(
+                options = CategoryType.entries,
+                selected = uiState.selectedType,
+                labelProvider = { it.label },
+                onSelect = onSelectType,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
 
+            Spacer(Modifier.height(8.dp))
+
+            // Subtle 1-line helper strip
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = "Nonaktifkan item untuk menyembunyikannya dari form baru.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
             LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 96.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 if (uiState.groupedItems.isEmpty()) {
                     item {
-                        EmptyStateView(
-                            title = "Belum ada kategori ${uiState.selectedType.label.lowercase()}",
-                            subtitle = "Tambahkan kategori untuk mengelompokkan transaksi Anda.",
-                            icon = Icons.Rounded.Category,
-                            actionLabel = "Tambah Kategori",
-                            onAction = {
-                                editingCategory = null
-                                showCategoryDialog = true
-                            }
-                        )
+                        SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
+                            EmptyStateView(
+                                title = "Belum ada kategori ${uiState.selectedType.label.lowercase()}",
+                                subtitle = "Tambahkan kategori untuk mengelompokkan transaksi.",
+                                icon = Icons.Rounded.Category,
+                                compact = true,
+                                actionLabel = "Tambah Kategori",
+                                onAction = {
+                                    editingCategory = null
+                                    showCategoryDialog = true
+                                }
+                            )
+                        }
                     }
                 } else {
                     items(uiState.groupedItems, key = { it.category.id }) { item ->
@@ -278,145 +322,165 @@ private fun CategoryExpandableCard(
     val category = item.category
     val alpha = if (category.isActive) 1f else 0.55f
 
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggleExpand)
-            ) {
-                CategoryBadgeIcon(
-                    iconKey = category.iconKey,
-                    colorHex = category.colorHex,
-                    sizeDp = 42,
-                    alpha = alpha
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = category.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
+    SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggleExpand)
+                .padding(start = 14.dp, end = 6.dp, top = 11.dp, bottom = 11.dp)
+        ) {
+            CategoryBadgeIcon(
+                iconKey = category.iconKey,
+                colorHex = category.colorHex,
+                sizeDp = 40,
+                alpha = alpha
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = category.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!category.isActive) {
+                        StatusPill(
+                            text = "Nonaktif",
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        if (!category.isActive) {
-                            Spacer(Modifier.width(8.dp))
-                            StatusPill(
-                                text = "Nonaktif",
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (item.subcategories.isEmpty()) "0 subkategori" else "${item.subcategories.size} sub",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = category.isActive,
+                onCheckedChange = { onToggleCategoryActive() }
+            )
+            IconButton(onClick = onToggleExpand) {
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = "Lihat subkategori",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(
+                    thickness = HubMoneyTokens.HairlineWidth,
+                    color = HubMoneyTheme.semantic.borderSubtle
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onAddSubcategory) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Subkategori", style = MaterialTheme.typography.labelLarge)
+                    }
+                    Row {
+                        IconButton(onClick = onEditCategory) {
+                            Icon(
+                                Icons.Rounded.Edit,
+                                contentDescription = "Edit kategori",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(onClick = onDeleteCategory) {
+                            Icon(
+                                Icons.Rounded.DeleteOutline,
+                                contentDescription = "Hapus kategori",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
+                }
+
+                if (item.subcategories.isEmpty()) {
                     Text(
-                        text = "${item.subcategories.size} subkategori",
+                        text = "Belum ada subkategori.",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
                     )
-                }
-                Switch(
-                    checked = category.isActive,
-                    onCheckedChange = { onToggleCategoryActive() }
-                )
-                IconButton(onClick = onToggleExpand) {
-                    Icon(
-                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = "Lihat subkategori"
-                    )
-                }
-            }
-
-            AnimatedVisibility(visible = expanded) {
-                Column(modifier = Modifier.padding(top = 8.dp)) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                    Spacer(Modifier.height(6.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        TextButton(onClick = onAddSubcategory) {
-                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Tambah Subkategori")
-                        }
-                        Row {
-                            IconButton(onClick = onEditCategory) {
-                                Icon(Icons.Rounded.Edit, contentDescription = "Edit kategori")
+                } else {
+                    item.subcategories.forEachIndexed { idx, sub ->
+                        val subAlpha = if (category.isActive && sub.isActive) 1f else 0.52f
+                        HorizontalDivider(
+                            thickness = HubMoneyTokens.HairlineWidth,
+                            color = HubMoneyTheme.semantic.borderSubtle,
+                            modifier = Modifier.padding(start = 42.dp, end = 16.dp)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onEditSubcategory(sub) }
+                                .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.SubdirectoryArrowRight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = subAlpha),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = sub.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = subAlpha)
+                                )
+                                if (!sub.isActive) {
+                                    Text(
+                                        text = "Subkategori nonaktif",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else if (!category.isActive) {
+                                    Text(
+                                        text = "Ikut nonaktif (induk nonaktif)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
-                            IconButton(onClick = onDeleteCategory) {
+                            Switch(
+                                checked = sub.isActive,
+                                onCheckedChange = { onToggleSubcategoryActive(sub) }
+                            )
+                            IconButton(onClick = { onDeleteSubcategory(sub) }) {
                                 Icon(
                                     Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Hapus kategori",
-                                    tint = MaterialTheme.colorScheme.error
+                                    contentDescription = "Hapus subkategori",
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
-                    }
-
-                    if (item.subcategories.isEmpty()) {
-                        Text(
-                            text = "Belum ada subkategori.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 12.dp, bottom = 6.dp)
-                        )
-                    } else {
-                        item.subcategories.forEach { sub ->
-                            val subAlpha = if (category.isActive && sub.isActive) 1f else 0.52f
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onEditSubcategory(sub) }
-                                    .padding(start = 8.dp, top = 4.dp, bottom = 4.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.SubdirectoryArrowRight,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = subAlpha),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = sub.name,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = subAlpha)
-                                    )
-                                    if (!sub.isActive) {
-                                        Text(
-                                            text = "Subkategori nonaktif",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    } else if (!category.isActive) {
-                                        Text(
-                                            text = "Ikut nonaktif (induk nonaktif)",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                Switch(
-                                    checked = sub.isActive,
-                                    onCheckedChange = { onToggleSubcategoryActive(sub) }
-                                )
-                                IconButton(onClick = { onDeleteSubcategory(sub) }) {
-                                    Icon(
-                                        Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Hapus subkategori",
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
+                        if (idx == item.subcategories.lastIndex) {
+                            Spacer(Modifier.height(4.dp))
                         }
                     }
                 }
@@ -438,7 +502,7 @@ private fun CategoryFormDialog(
     var iconKey by remember { mutableStateOf(existing?.iconKey ?: "category") }
     var colorHex by remember {
         mutableStateOf(
-            existing?.colorHex ?: if (defaultType == CategoryType.INCOME) "#2E7D32" else "#E65100"
+            existing?.colorHex ?: if (defaultType == CategoryType.INCOME) "#059669" else "#E65100"
         )
     }
     var isActive by remember { mutableStateOf(existing?.isActive ?: true) }
@@ -458,21 +522,24 @@ private fun CategoryFormDialog(
                     onValueChange = { name = it },
                     label = { Text("Nama Kategori") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 Text("Tipe Kategori", style = MaterialTheme.typography.labelLarge)
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    CategoryType.entries.forEachIndexed { idx, opt ->
-                        SegmentedButton(
-                            selected = type == opt,
-                            onClick = { type = opt },
-                            shape = SegmentedButtonDefaults.itemShape(idx, CategoryType.entries.size),
-                            enabled = existing == null
-                        ) {
-                            Text(opt.label)
-                        }
-                    }
+                if (existing == null) {
+                    PillSegmentedSelector(
+                        options = CategoryType.entries,
+                        selected = type,
+                        labelProvider = { it.label },
+                        onSelect = { type = it }
+                    )
+                } else {
+                    StatusPill(
+                        text = type.label,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
                 }
 
                 Text("Ikon", style = MaterialTheme.typography.labelLarge)
@@ -499,6 +566,7 @@ private fun CategoryFormDialog(
         confirmButton = {
             Button(
                 enabled = !isSaving,
+                shape = RoundedCornerShape(12.dp),
                 onClick = { onSave(name, type, iconKey, colorHex, isActive) }
             ) {
                 Text(if (isSaving) "Menyimpan..." else "Simpan")
@@ -536,6 +604,7 @@ private fun SubcategoryFormDialog(
                     onValueChange = { name = it },
                     label = { Text("Nama Subkategori") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(
@@ -549,7 +618,11 @@ private fun SubcategoryFormDialog(
             }
         },
         confirmButton = {
-            Button(enabled = !isSaving, onClick = { onSave(name, isActive) }) {
+            Button(
+                enabled = !isSaving,
+                shape = RoundedCornerShape(12.dp),
+                onClick = { onSave(name, isActive) }
+            ) {
                 Text(if (isSaving) "Menyimpan..." else "Simpan")
             }
         },

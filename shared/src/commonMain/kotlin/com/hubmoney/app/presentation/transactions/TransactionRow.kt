@@ -15,7 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.hubmoney.app.core.theme.HubMoneyColors
+import com.hubmoney.app.core.theme.HubMoneyTheme
+import com.hubmoney.app.core.theme.tabular
 import com.hubmoney.app.core.ui.CategoryBadgeIcon
 import com.hubmoney.app.core.util.DateTimeFormatter
 import com.hubmoney.app.core.util.IdrFormatter
@@ -32,8 +33,10 @@ fun TransactionRow(
     categoriesById: Map<String, Category>,
     subcategoriesById: Map<String, Subcategory>,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hideAmount: Boolean = false
 ) {
+    val semantic = HubMoneyTheme.semantic
     val account = accountsById[transaction.accountId]
     val toAccount = transaction.toAccountId?.let { accountsById[it] }
     val category = transaction.categoryId?.let { categoriesById[it] }
@@ -69,9 +72,9 @@ fun TransactionRow(
     }
 
     val (amountColor, amountText) = when (transaction.type) {
-        TransactionType.INCOME -> HubMoneyColors.IncomeGreen to IdrFormatter.format(transaction.amountMinor, showSign = true)
-        TransactionType.EXPENSE -> HubMoneyColors.ExpenseRed to IdrFormatter.format(-transaction.amountMinor)
-        TransactionType.TRANSFER -> HubMoneyColors.TransferBlue to IdrFormatter.format(transaction.amountMinor)
+        TransactionType.INCOME -> semantic.income to IdrFormatter.format(transaction.amountMinor, showSign = true)
+        TransactionType.EXPENSE -> semantic.expense to IdrFormatter.format(-transaction.amountMinor)
+        TransactionType.TRANSFER -> semantic.transfer to IdrFormatter.format(transaction.amountMinor)
     }
 
     val iconKey = when (transaction.type) {
@@ -87,15 +90,16 @@ fun TransactionRow(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CategoryBadgeIcon(iconKey = iconKey, colorHex = colorHex, sizeDp = 42)
+        CategoryBadgeIcon(iconKey = iconKey, colorHex = colorHex, sizeDp = 40)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -107,18 +111,19 @@ fun TransactionRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = amountText,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = amountColor
+                text = if (hideAmount) "Rp •••••" else amountText,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold).tabular(),
+                color = amountColor,
+                maxLines = 1
             )
             if (transaction.type == TransactionType.TRANSFER && transaction.feeMinor > 0L) {
                 Text(
-                    text = "Admin ${IdrFormatter.format(transaction.feeMinor)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = HubMoneyColors.FeeAmber
+                    text = if (hideAmount) "Admin •••" else "Admin ${IdrFormatter.format(transaction.feeMinor)}",
+                    style = MaterialTheme.typography.labelMedium.tabular(),
+                    color = semantic.fee
                 )
             }
         }

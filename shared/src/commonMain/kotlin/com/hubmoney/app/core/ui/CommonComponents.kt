@@ -1,5 +1,6 @@
 package com.hubmoney.app.core.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,22 +16,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarColors
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +46,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hubmoney.app.core.theme.HubMoneyTheme
+import com.hubmoney.app.core.theme.HubMoneyTokens
 import com.hubmoney.app.core.util.IdrFormatter
 
 @Composable
@@ -65,6 +75,7 @@ fun IdrAmountTextField(
         singleLine = true,
         isError = isError,
         supportingText = supportingText?.let { { Text(it) } },
+        shape = RoundedCornerShape(12.dp),
         modifier = modifier.fillMaxWidth()
     )
 }
@@ -75,22 +86,106 @@ fun CategoryBadgeIcon(
     colorHex: String?,
     modifier: Modifier = Modifier,
     sizeDp: Int = 40,
-    alpha: Float = 1f
+    alpha: Float = 1f,
+    roundedSquare: Boolean = true
 ) {
     val tint = IconCatalog.parseColor(colorHex).copy(alpha = alpha)
+    val shape = if (roundedSquare) RoundedCornerShape(HubMoneyTokens.BadgeRadius) else CircleShape
     Box(
         modifier = modifier
             .size(sizeDp.dp)
-            .clip(CircleShape)
-            .background(tint.copy(alpha = 0.14f * alpha)),
+            .clip(shape)
+            .background(tint.copy(alpha = 0.12f * alpha))
+            .border(
+                width = HubMoneyTokens.HairlineWidth,
+                color = tint.copy(alpha = 0.16f * alpha),
+                shape = shape
+            ),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = IconCatalog.resolveIcon(iconKey),
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size((sizeDp * 0.54f).dp)
+            modifier = Modifier.size((sizeDp * 0.50f).dp)
         )
+    }
+}
+
+@Composable
+fun TintedIconBadge(
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 36.dp,
+    containerAlpha: Float = 0.12f
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(10.dp))
+            .background(tint.copy(alpha = containerAlpha)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(size * 0.54f)
+        )
+    }
+}
+
+@Composable
+fun <T> PillSegmentedSelector(
+    options: List<T>,
+    selected: T,
+    labelProvider: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        options.forEach { option ->
+            val isSelected = option == selected
+            Surface(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { onSelect(option) },
+                shape = RoundedCornerShape(10.dp),
+                color = if (isSelected) MaterialTheme.colorScheme.surface else Color.Transparent,
+                border = if (isSelected) {
+                    BorderStroke(HubMoneyTokens.HairlineWidth, HubMoneyTheme.semantic.borderSubtle)
+                } else {
+                    null
+                },
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp
+            ) {
+                Box(
+                    modifier = Modifier.padding(vertical = 9.dp, horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = labelProvider(option),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -103,7 +198,7 @@ fun StatusPill(
 ) {
     Surface(
         color = containerColor,
-        shape = RoundedCornerShape(999.dp),
+        shape = RoundedCornerShape(HubMoneyTokens.PillRadius),
         modifier = modifier
     ) {
         Text(
@@ -121,9 +216,55 @@ fun EmptyStateView(
     subtitle: String,
     icon: ImageVector = Icons.Rounded.Inbox,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null
 ) {
+    if (compact) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            if (actionLabel != null && onAction != null) {
+                Spacer(Modifier.height(12.dp))
+                TextButton(onClick = onAction) {
+                    Text(actionLabel, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+        return
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -133,16 +274,21 @@ fun EmptyStateView(
     ) {
         Box(
             modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .size(60.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .border(
+                    HubMoneyTokens.HairlineWidth,
+                    HubMoneyTheme.semantic.borderSubtle,
+                    RoundedCornerShape(18.dp)
+                ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(28.dp)
             )
         }
         Spacer(Modifier.height(16.dp))
@@ -160,7 +306,10 @@ fun EmptyStateView(
         )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(16.dp))
-            Button(onClick = onAction) {
+            Button(
+                onClick = onAction,
+                shape = RoundedCornerShape(12.dp)
+            ) {
                 Text(actionLabel)
             }
         }
@@ -174,7 +323,7 @@ fun LoadingScreen(message: String = "Memuat data...") {
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator()
+            CircularProgressIndicator(strokeWidth = 2.5.dp)
             Spacer(Modifier.height(12.dp))
             Text(
                 text = message,
@@ -238,10 +387,10 @@ fun IconPickerGrid(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (selected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant)
+                    .background(if (selected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainer)
                     .border(
-                        width = if (selected) 2.dp else 0.dp,
-                        color = if (selected) accent else Color.Transparent,
+                        width = if (selected) 2.dp else HubMoneyTokens.HairlineWidth,
+                        color = if (selected) accent else HubMoneyTheme.semantic.borderSubtle,
                         shape = RoundedCornerShape(10.dp)
                     )
                     .clickable { onSelect(option.key) },
@@ -310,9 +459,49 @@ fun SectionHeader(
             color = MaterialTheme.colorScheme.onBackground
         )
         if (actionText != null && onActionClick != null) {
-            TextButton(onClick = onActionClick) {
-                Text(actionText)
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onActionClick)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = actionText,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
             }
         }
     }
 }
+
+@Composable
+fun EyebrowSectionLabel(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.8.sp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun hubMoneyTopBarColors(): TopAppBarColors = TopAppBarDefaults.topAppBarColors(
+    containerColor = MaterialTheme.colorScheme.background,
+    scrolledContainerColor = MaterialTheme.colorScheme.background,
+    titleContentColor = MaterialTheme.colorScheme.onBackground,
+    navigationIconContentColor = MaterialTheme.colorScheme.onBackground,
+    actionIconContentColor = MaterialTheme.colorScheme.onBackground
+)

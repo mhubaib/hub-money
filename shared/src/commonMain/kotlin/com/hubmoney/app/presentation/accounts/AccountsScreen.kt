@@ -1,7 +1,10 @@
 package com.hubmoney.app.presentation.accounts
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,10 +15,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -23,13 +28,18 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.ToggleOff
+import androidx.compose.material.icons.rounded.ToggleOn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +47,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,17 +60,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hubmoney.app.core.theme.HubMoneyTheme
+import com.hubmoney.app.core.theme.HubMoneyTokens
 import com.hubmoney.app.core.ui.CategoryBadgeIcon
 import com.hubmoney.app.core.ui.ColorPickerRow
 import com.hubmoney.app.core.ui.ConfirmDialog
 import com.hubmoney.app.core.ui.EmptyStateView
+import com.hubmoney.app.core.ui.EyebrowSectionLabel
 import com.hubmoney.app.core.ui.IconCatalog
 import com.hubmoney.app.core.ui.IconPickerGrid
 import com.hubmoney.app.core.ui.IdrAmountTextField
 import com.hubmoney.app.core.ui.LoadingScreen
+import com.hubmoney.app.core.ui.MoneyDisplayText
 import com.hubmoney.app.core.ui.StatusPill
+import com.hubmoney.app.core.ui.SurfaceSectionCard
+import com.hubmoney.app.core.ui.hubMoneyTopBarColors
 import com.hubmoney.app.core.util.IdrFormatter
 import com.hubmoney.app.domain.model.Account
 import com.hubmoney.app.domain.model.AccountType
@@ -99,26 +118,72 @@ fun AccountsScreen(
         uiState.accounts.filter { it.isActive }
     }
 
+    val activeCount = uiState.accounts.count { it.isActive }
+    val inactiveCount = uiState.accounts.count { !it.isActive }
+
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text("Akun & Dompet") },
-                actions = {
-                    FilterChip(
-                        selected = uiState.showInactive,
-                        onClick = onToggleShowInactive,
-                        label = { Text("Nonaktif") },
-                        modifier = Modifier.padding(end = 12.dp)
+                colors = hubMoneyTopBarColors(),
+                title = {
+                    Text(
+                        text = "Akun & Dompet",
+                        style = MaterialTheme.typography.headlineMedium
                     )
+                },
+                actions = {
+                    Surface(
+                        shape = RoundedCornerShape(HubMoneyTokens.PillRadius),
+                        color = if (uiState.showInactive) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        },
+                        border = BorderStroke(
+                            HubMoneyTokens.HairlineWidth,
+                            if (uiState.showInactive) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            } else {
+                                HubMoneyTheme.semantic.borderSubtle
+                            }
+                        ),
+                        modifier = Modifier
+                            .padding(end = 14.dp)
+                            .clip(RoundedCornerShape(HubMoneyTokens.PillRadius))
+                            .clickable(onClick = onToggleShowInactive)
+                    ) {
+                        Text(
+                            text = if (uiState.showInactive) "Semua" else "Aktif",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (uiState.showInactive) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
                 }
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = {
-                editingAccount = null
-                showFormDialog = true
-            }) {
-                Icon(Icons.Rounded.Add, contentDescription = "Tambah akun")
+            if (!uiState.isLoading) {
+                FloatingActionButton(
+                    onClick = {
+                        editingAccount = null
+                        showFormDialog = true
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    elevation = FloatingActionButtonDefaults.elevation(
+                        defaultElevation = 2.dp,
+                        pressedElevation = 4.dp
+                    )
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = "Tambah akun")
+                }
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
@@ -132,51 +197,75 @@ fun AccountsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Compact Balance Summary Header
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Text(
-                            text = "Total Saldo Aktif",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = IdrFormatter.format(uiState.totalActiveBalanceMinor),
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "${uiState.accounts.count { it.isActive }} akun aktif • ${uiState.accounts.count { !it.isActive }} nonaktif",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
-                        )
+                SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(18.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            EyebrowSectionLabel("Total Saldo Aktif")
+                            MoneyDisplayText(
+                                amountMinor = uiState.totalActiveBalanceMinor,
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            StatusPill(
+                                text = "$activeCount aktif",
+                                containerColor = HubMoneyTheme.semantic.incomeContainer,
+                                contentColor = HubMoneyTheme.semantic.income
+                            )
+                            if (inactiveCount > 0) {
+                                StatusPill(
+                                    text = "$inactiveCount nonaktif",
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }
 
             if (displayedAccounts.isEmpty()) {
                 item {
-                    EmptyStateView(
-                        title = "Belum ada akun",
-                        subtitle = "Tambahkan dompet tunai, rekening bank, atau e-wallet untuk mulai mencatat keuangan.",
-                        icon = Icons.Rounded.AccountBalanceWallet,
-                        actionLabel = "Tambah Akun",
-                        onAction = {
-                            editingAccount = null
-                            showFormDialog = true
-                        }
-                    )
+                    SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
+                        EmptyStateView(
+                            title = "Belum ada akun",
+                            subtitle = "Tambahkan dompet tunai, rekening bank, atau e-wallet Anda.",
+                            icon = Icons.Rounded.AccountBalanceWallet,
+                            compact = true,
+                            actionLabel = "Tambah Akun",
+                            onAction = {
+                                editingAccount = null
+                                showFormDialog = true
+                            }
+                        )
+                    }
                 }
             } else {
+                item {
+                    EyebrowSectionLabel(
+                        text = if (uiState.showInactive) "Semua Akun (${displayedAccounts.size})" else "Akun Aktif (${displayedAccounts.size})",
+                        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                    )
+                }
+
                 items(displayedAccounts, key = { it.id }) { account ->
                     AccountItemCard(
                         account = account,
@@ -234,82 +323,116 @@ private fun AccountItemCard(
     onDelete: () -> Unit
 ) {
     val alpha = if (account.isActive) 1f else 0.55f
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    SurfaceSectionCard(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(HubMoneyTokens.CardRadius))
             .clickable(onClick = onEdit)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                CategoryBadgeIcon(
-                    iconKey = account.iconKey,
-                    colorHex = account.colorHex,
-                    sizeDp = 44,
-                    alpha = alpha
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = account.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
-                        )
-                        if (!account.isActive) {
-                            Spacer(Modifier.width(8.dp))
-                            StatusPill(
-                                text = "Nonaktif",
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
+        ) {
+            CategoryBadgeIcon(
+                iconKey = account.iconKey,
+                colorHex = account.colorHex,
+                sizeDp = 42,
+                alpha = alpha
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Text(
-                        text = account.type.label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)
+                        text = account.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    if (!account.isActive) {
+                        StatusPill(
+                            text = "Nonaktif",
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
+                Spacer(Modifier.height(1.dp))
                 Text(
-                    text = IdrFormatter.format(account.currentBalanceMinor),
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
+                    text = account.type.label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Switch(
-                        checked = account.isActive,
-                        onCheckedChange = { onToggleActive() }
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (account.isActive) "Aktif" else "Nonaktif",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+            Spacer(Modifier.width(8.dp))
+            MoneyDisplayText(
+                amountMinor = account.currentBalanceMinor,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
+            )
+            Box {
+                IconButton(onClick = { menuExpanded = true }) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Menu akun ${account.name}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Row {
-                    IconButton(onClick = onEdit) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Edit akun")
-                    }
-                    IconButton(onClick = onDelete) {
-                        Icon(
-                            Icons.Rounded.DeleteOutline,
-                            contentDescription = "Hapus akun",
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    }
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Edit Akun") },
+                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                        onClick = {
+                            menuExpanded = false
+                            onEdit()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(if (account.isActive) "Nonaktifkan" else "Aktifkan") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (account.isActive) Icons.Rounded.ToggleOff else Icons.Rounded.ToggleOn,
+                                contentDescription = null
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onToggleActive()
+                        }
+                    )
+                    HorizontalDivider(
+                        thickness = HubMoneyTokens.HairlineWidth,
+                        color = HubMoneyTheme.semantic.borderSubtle
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "Hapus Akun",
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        }
+                    )
                 }
             }
         }
@@ -357,6 +480,7 @@ private fun AccountFormDialog(
                     onValueChange = { name = it },
                     label = { Text("Nama Akun (mis. BCA, GoPay)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -407,6 +531,7 @@ private fun AccountFormDialog(
         confirmButton = {
             Button(
                 enabled = !isSaving,
+                shape = RoundedCornerShape(12.dp),
                 onClick = {
                     val balance = IdrFormatter.parse(initialDigits) ?: 0L
                     onSave(name, type, balance, iconKey, colorHex, isActive)

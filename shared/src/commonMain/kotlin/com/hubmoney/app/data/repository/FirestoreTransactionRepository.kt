@@ -179,6 +179,20 @@ class FirestoreTransactionRepository : TransactionRepository {
         }
     }
 
+    override suspend fun deleteAllTransactions(uid: String): AppResult<Int> =
+        runAppCatching("Gagal menghapus seluruh transaksi.") {
+            val col = transactionsCollection(uid)
+            val docs = col.get().documents
+            docs.chunked(BATCH_CHUNK_SIZE).forEach { chunk ->
+                val batch = firestore.batch()
+                chunk.forEach { doc ->
+                    batch.delete(col.document(doc.id))
+                }
+                batch.commit()
+            }
+            docs.size
+        }
+
     private sealed interface BatchOp {
         data class Delete(val ref: DocumentReference) : BatchOp
         data class SetData(val ref: DocumentReference, val data: Any) : BatchOp

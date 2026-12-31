@@ -19,8 +19,10 @@ import com.hubmoney.app.domain.repository.TransactionRepository
 import com.hubmoney.app.domain.usecase.BalanceCalculator
 import com.hubmoney.app.domain.usecase.CalculateMonthlySummaryUseCase
 import com.hubmoney.app.domain.usecase.CategoryFilterHelper
+import com.hubmoney.app.domain.usecase.ClearAllTransactionsUseCase
 import com.hubmoney.app.domain.usecase.ExecuteBackupImportUseCase
 import com.hubmoney.app.domain.usecase.PreviewBackupImportUseCase
+import com.hubmoney.app.domain.usecase.PreviewCsvImportUseCase
 import com.hubmoney.app.domain.usecase.RecalculateAccountBalancesUseCase
 import com.hubmoney.app.domain.usecase.SaveTransactionUseCase
 import kotlinx.coroutines.flow.Flow
@@ -243,6 +245,74 @@ class HubMoneyDomainTest {
         assertEquals(450_000L, accRepo.accounts.first { it.id == bank.id }.currentBalanceMinor)
     }
 
+    @Test
+    fun csvCodec_roundTripsQuotedNotesAndBomAndReportsInvalidRows() {
+        val codec = CsvTransactionCodec()
+        val tz = TimeZone.UTC
+        val epoch = LocalDateTime(2026, 12, 31, 14, 30).toInstant(tz).toEpochMilliseconds()
+        val txs = listOf(
+            Transaction("t1", TransactionType.EXPENSE, 45_000L, accountId = cash.id, categoryId = foodCat.id, subcategoryId = coffeeSub.id, note = "Kopi, \"Aren\"\nPanas", occurredAtEpochMs = epoch),
+            Transaction("t2", TransactionType.TRANSFER, 200_000L, feeMinor = 2_500L, accountId = bank.id, toAccountId = cash.id, note = "Top up", occurredAtEpochMs = epoch - 60_000L)
+        )
+        val csv = "\uFEFF" + codec.encode(txs, listOf(cash, bank), listOf(foodCat), listOf(coffeeSub), tz) +
+            "bad-date,10:00,EXPENSE,1000,0,Tunai,,,\n"
+
+        val decodedRes = codec.decode(csv, tz)
+        assertIs<AppResult.Success<*>>(decodedRes)
+        val decoded = (decodedRes as AppResult.Success).data
+        assertEquals(2, decoded.rows.size)
+        assertEquals(1, decoded.warnings.size)
+        assertEquals("Kopi, \"Aren\"\nPanas", decoded.rows[0].note)
+        assertEquals("Kopi", decoded.rows[0].subcategoryName)
+        assertEquals(TransactionType.TRANSFER, decoded.rows[1].type)
+        assertEquals(2_500L, decoded.rows[1].feeMinor)
+        assertEquals("Tunai", decoded.rows[1].toAccountName)
+    }
+
+    @Test
+    fun previewCsvImport_detectsDuplicatesAndAutoCreatesMissingEntities() = runTest {
+        val tz = TimeZone.UTC
+        val epoch = LocalDateTime(2026, 12, 31, 9, 0).toInstant(tz).toEpochMilliseconds()
+        val accRepo = FakeAccountRepository(mutableListOf(cash))
+        val catRepo = FakeCategoryRepository(mutableListOf(foodCat), mutableListOf(coffeeSub))
+        val txRepo = FakeTransactionRepository(accRepo)
+        txRepo.txs += Transaction("tx_existing", TransactionType.EXPENSE, 25_000L, accountId = cash.id, categoryId = foodCat.id, subcategoryId = coffeeSub.id, note = "Kopi pagi", occurredAtEpochMs = epoch)
+
+        val codec = CsvTransactionCodec()
+        val csv = """
+            Date,Time,Type,AmountIDR,FeeIDR,Account,ToAccount,Category,Subcategory,Note
+            2026-12-31,09:00,EXPENSE,25000,0,Tunai,,Makanan,Kopi,Kopi pagi
+            2026-12-31,12:00,INCOME,500000,0,Mandiri,,Bonus,THR,Bonus akhir tahun
+        """.trimIndent()
+
+        val previewUc = PreviewCsvImportUseCase(accRepo, catRepo, txRepo, codec)
+        val previewRes = previewUc("u1", csv, timeZone = tz)
+        assertIs<AppResult.Success<*>>(previewRes)
+        val preview = (previewRes as AppResult.Success).data
+        assertEquals(1, preview.newTransactionsCount)
+        assertEquals(1, preview.skippedTransactionsCount)
+        assertEquals(1, preview.newAccountsCount) // Mandiri
+        assertEquals(1, preview.newCategoriesCount) // Bonus
+        assertEquals(1, preview.newSubcategoriesCount) // THR
+    }
+
+    @Test
+    fun clearAllTransactions_deletesAllAndResetsBalancesToInitial() = runTest {
+        val accRepo = FakeAccountRepository(mutableListOf(cash.copy(currentBalanceMinor = 425_000L), bank.copy(currentBalanceMinor = 800_000L)))
+        val txRepo = FakeTransactionRepository(accRepo)
+        txRepo.txs += Transaction("t1", TransactionType.EXPENSE, 75_000L, accountId = cash.id, categoryId = foodCat.id, occurredAtEpochMs = 1L)
+        txRepo.txs += Transaction("t2", TransactionType.EXPENSE, 200_000L, accountId = bank.id, categoryId = foodCat.id, occurredAtEpochMs = 2L)
+
+        val recalc = RecalculateAccountBalancesUseCase(accRepo, txRepo)
+        val clearUc = ClearAllTransactionsUseCase(txRepo, recalc)
+        val res = clearUc("u1")
+        assertIs<AppResult.Success<*>>(res)
+        assertEquals(2, (res as AppResult.Success).data)
+        assertTrue(txRepo.txs.isEmpty())
+        assertEquals(500_000L, accRepo.accounts.first { it.id == cash.id }.currentBalanceMinor)
+        assertEquals(1_000_000L, accRepo.accounts.first { it.id == bank.id }.currentBalanceMinor)
+    }
+
     private class FakeAccountRepository(val accounts: MutableList<Account>) : AccountRepository {
         override fun observeAccounts(uid: String): Flow<List<Account>> = flowOf(accounts.toList())
         override suspend fun getAccounts(uid: String): AppResult<List<Account>> = AppResult.Success(accounts.toList())
@@ -313,6 +383,11 @@ class HubMoneyDomainTest {
             }
             txs.addAll(transactions)
             return AppResult.Success(Unit)
+        }
+        override suspend fun deleteAllTransactions(uid: String): AppResult<Int> {
+            val count = txs.size
+            txs.clear()
+            return AppResult.Success(count)
         }
     }
 }

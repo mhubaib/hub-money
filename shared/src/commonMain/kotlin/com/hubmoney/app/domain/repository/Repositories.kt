@@ -68,6 +68,7 @@ interface TransactionRepository {
         subcategories: List<Subcategory>,
         transactions: List<Transaction>
     ): AppResult<Unit>
+    suspend fun deleteAllTransactions(uid: String): AppResult<Int>
 }
 
 interface NotificationRepository {

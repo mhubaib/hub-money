@@ -30,6 +30,7 @@
 
 # Keep BroadcastReceiver for daily reminders
 -keep class com.hubmoney.app.data.repository.DailyReminderReceiver { *; }
+-keep class com.hubmoney.app.data.repository.DailyReminderBootReceiver { *; }
 
 # Firebase & GitLive KMP Firebase SDK
 -keep class dev.gitlive.firebase.** { *; }

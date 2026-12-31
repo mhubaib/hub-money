@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import com.hubmoney.app.data.repository.AndroidReminderHelper
 import com.mmk.kmpauth.google.GoogleAuthCredentials
 import com.mmk.kmpauth.google.GoogleAuthProvider
@@ -36,7 +37,7 @@ class MainActivity : ComponentActivity() {
             runCatching {
                 KMPNotifier.initialize(
                     NotificationPlatformConfiguration.Android(
-                        notificationIconResId = android.R.drawable.ic_dialog_info,
+                        notificationIconResId = R.drawable.ic_stat_hub_money,
                         showPushNotification = true
                     ),
                     FirebasePush
@@ -54,7 +55,14 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            App(firebaseConfigured = BuildConfig.FIREBASE_CONFIGURED)
+            App(
+                firebaseConfigured = BuildConfig.FIREBASE_CONFIGURED,
+                onDarkThemeChanged = { isDark ->
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    controller.isAppearanceLightStatusBars = !isDark
+                    controller.isAppearanceLightNavigationBars = !isDark
+                }
+            )
         }
     }
 

@@ -1,17 +1,27 @@
 package com.hubmoney.app.domain.usecase
 
 import com.hubmoney.app.core.util.AppResult
+import com.hubmoney.app.core.util.DateTimeFormatter
 import com.hubmoney.app.core.util.currentEpochMs
+import com.hubmoney.app.core.util.generateId
 import com.hubmoney.app.data.codec.CsvTransactionCodec
 import com.hubmoney.app.data.codec.JsonBackupCodec
+import com.hubmoney.app.domain.model.Account
+import com.hubmoney.app.domain.model.AccountType
 import com.hubmoney.app.domain.model.BackupPayload
 import com.hubmoney.app.domain.model.CURRENT_SCHEMA_VERSION
+import com.hubmoney.app.domain.model.Category
+import com.hubmoney.app.domain.model.CategoryType
 import com.hubmoney.app.domain.model.ImportMode
 import com.hubmoney.app.domain.model.ImportPreview
 import com.hubmoney.app.domain.model.ImportResult
+import com.hubmoney.app.domain.model.Subcategory
+import com.hubmoney.app.domain.model.Transaction
+import com.hubmoney.app.domain.model.TransactionType
 import com.hubmoney.app.domain.repository.AccountRepository
 import com.hubmoney.app.domain.repository.CategoryRepository
 import com.hubmoney.app.domain.repository.TransactionRepository
+import kotlinx.datetime.TimeZone
 
 class ExportBackupJsonUseCase(
     private val accountRepository: AccountRepository,
@@ -206,10 +216,219 @@ class ExecuteBackupImportUseCase(
     }
 
     private data class ImportPlan(
-        val accounts: List<com.hubmoney.app.domain.model.Account>,
-        val categories: List<com.hubmoney.app.domain.model.Category>,
-        val subcategories: List<com.hubmoney.app.domain.model.Subcategory>,
-        val transactions: List<com.hubmoney.app.domain.model.Transaction>,
+        val accounts: List<Account>,
+        val categories: List<Category>,
+        val subcategories: List<Subcategory>,
+        val transactions: List<Transaction>,
         val skipped: Int
     )
+}
+
+class PreviewCsvImportUseCase(
+    private val accountRepository: AccountRepository,
+    private val categoryRepository: CategoryRepository,
+    private val transactionRepository: TransactionRepository,
+    private val codec: CsvTransactionCodec
+) {
+    suspend operator fun invoke(
+        uid: String,
+        rawCsv: String,
+        nowEpochMs: Long = currentEpochMs(),
+        timeZone: TimeZone = DateTimeFormatter.defaultTimeZone
+    ): AppResult<ImportPreview> {
+        val decoded = when (val res = codec.decode(rawCsv, timeZone)) {
+            is AppResult.Success -> res.data
+            is AppResult.Error -> return res
+        }
+
+        val existingAccounts = when (val res = accountRepository.getAccounts(uid)) {
+            is AppResult.Success -> res.data
+            is AppResult.Error -> return res
+        }
+        val existingCategories = when (val res = categoryRepository.getCategories(uid)) {
+            is AppResult.Success -> res.data
+            is AppResult.Error -> return res
+        }
+        val existingSubcategories = when (val res = categoryRepository.getSubcategories(uid)) {
+            is AppResult.Success -> res.data
+            is AppResult.Error -> return res
+        }
+        val existingTransactions = when (val res = transactionRepository.getAllTransactions(uid)) {
+            is AppResult.Success -> res.data
+            is AppResult.Error -> return res
+        }
+
+        val accountsByName = existingAccounts.associateBy { it.name.trim().lowercase() }.toMutableMap()
+        val categoriesByKey = existingCategories.associateBy {
+            categoryKey(it.type, it.name)
+        }.toMutableMap()
+        val subcategoriesByKey = existingSubcategories.associateBy {
+            subcategoryKey(it.categoryId, it.name)
+        }.toMutableMap()
+
+        val allAccounts = existingAccounts.toMutableList()
+        val allCategories = existingCategories.toMutableList()
+        val allSubcategories = existingSubcategories.toMutableList()
+
+        val existingTxIdByFingerprint = existingTransactions.associateBy({ txFingerprint(it) }, { it.id })
+        val seenNewFingerprints = mutableSetOf<String>()
+
+        var newAccountsCount = 0
+        var newCategoriesCount = 0
+        var newSubcategoriesCount = 0
+        var newTransactionsCount = 0
+        var skippedTransactionsCount = 0
+
+        val payloadTransactions = mutableListOf<Transaction>()
+
+        fun getOrCreateAccount(rawName: String): Account {
+            val key = rawName.trim().lowercase()
+            accountsByName[key]?.let { return it }
+            val created = Account(
+                id = generateId(),
+                name = rawName.trim(),
+                type = AccountType.OTHER,
+                initialBalanceMinor = 0L,
+                currentBalanceMinor = 0L,
+                iconKey = "wallet",
+                colorHex = "#546E7A",
+                isActive = true,
+                sortOrder = allAccounts.size,
+                createdAtEpochMs = nowEpochMs,
+                updatedAtEpochMs = nowEpochMs
+            )
+            accountsByName[key] = created
+            allAccounts += created
+            newAccountsCount++
+            return created
+        }
+
+        fun getOrCreateCategory(type: CategoryType, rawName: String): Category {
+            val key = categoryKey(type, rawName)
+            categoriesByKey[key]?.let { return it }
+            val created = Category(
+                id = generateId(),
+                name = rawName.trim(),
+                type = type,
+                iconKey = "category",
+                colorHex = if (type == CategoryType.INCOME) "#059669" else "#546E7A",
+                isActive = true,
+                sortOrder = allCategories.size,
+                createdAtEpochMs = nowEpochMs,
+                updatedAtEpochMs = nowEpochMs
+            )
+            categoriesByKey[key] = created
+            allCategories += created
+            newCategoriesCount++
+            return created
+        }
+
+        fun getOrCreateSubcategory(categoryId: String, rawName: String): Subcategory {
+            val key = subcategoryKey(categoryId, rawName)
+            subcategoriesByKey[key]?.let { return it }
+            val created = Subcategory(
+                id = generateId(),
+                categoryId = categoryId,
+                name = rawName.trim(),
+                isActive = true,
+                sortOrder = allSubcategories.size,
+                createdAtEpochMs = nowEpochMs,
+                updatedAtEpochMs = nowEpochMs
+            )
+            subcategoriesByKey[key] = created
+            allSubcategories += created
+            newSubcategoriesCount++
+            return created
+        }
+
+        decoded.rows.forEach { row ->
+            val fromAcc = getOrCreateAccount(row.accountName)
+            val toAcc = row.toAccountName?.let { getOrCreateAccount(it) }
+            val cat = if (row.type != TransactionType.TRANSFER && !row.categoryName.isNullOrBlank()) {
+                val catType = if (row.type == TransactionType.INCOME) CategoryType.INCOME else CategoryType.EXPENSE
+                getOrCreateCategory(catType, row.categoryName)
+            } else null
+            val sub = if (cat != null && !row.subcategoryName.isNullOrBlank()) {
+                getOrCreateSubcategory(cat.id, row.subcategoryName)
+            } else null
+
+            val draftTx = Transaction(
+                id = "",
+                type = row.type,
+                amountMinor = row.amountMinor,
+                feeMinor = row.feeMinor,
+                accountId = fromAcc.id,
+                toAccountId = toAcc?.id,
+                categoryId = cat?.id,
+                subcategoryId = sub?.id,
+                note = row.note,
+                occurredAtEpochMs = row.occurredAtEpochMs,
+                createdAtEpochMs = nowEpochMs,
+                updatedAtEpochMs = nowEpochMs
+            )
+            val fingerprint = txFingerprint(draftTx)
+            val matchingExistingId = existingTxIdByFingerprint[fingerprint]
+            if (matchingExistingId != null) {
+                skippedTransactionsCount++
+                payloadTransactions += draftTx.copy(id = matchingExistingId)
+            } else if (seenNewFingerprints.add(fingerprint)) {
+                newTransactionsCount++
+                payloadTransactions += draftTx.copy(id = generateId())
+            } else {
+                skippedTransactionsCount++
+            }
+        }
+
+        val warnings = decoded.warnings.toMutableList()
+        if (decoded.rows.isEmpty()) {
+            warnings += "Tidak ada baris transaksi valid yang ditemukan di file CSV."
+        }
+        if (newAccountsCount > 0 || newCategoriesCount > 0 || newSubcategoriesCount > 0) {
+            warnings += "Item baru (akun/kategori/subkategori) yang belum ada akan dibuat otomatis."
+        }
+
+        val payload = BackupPayload(
+            schemaVersion = CURRENT_SCHEMA_VERSION,
+            appName = "Hub Money",
+            currency = "IDR",
+            exportedAtEpochMs = nowEpochMs,
+            accounts = allAccounts,
+            categories = allCategories,
+            subcategories = allSubcategories,
+            transactions = payloadTransactions
+        )
+
+        return AppResult.Success(
+            ImportPreview(
+                payload = payload,
+                newAccountsCount = newAccountsCount,
+                skippedAccountsCount = existingAccounts.size,
+                newCategoriesCount = newCategoriesCount,
+                skippedCategoriesCount = existingCategories.size,
+                newSubcategoriesCount = newSubcategoriesCount,
+                skippedSubcategoriesCount = existingSubcategories.size,
+                newTransactionsCount = newTransactionsCount,
+                skippedTransactionsCount = skippedTransactionsCount,
+                warnings = warnings
+            )
+        )
+    }
+
+    private fun categoryKey(type: CategoryType, name: String): String =
+        "${type.name}|${name.trim().lowercase()}"
+
+    private fun subcategoryKey(categoryId: String, name: String): String =
+        "$categoryId|${name.trim().lowercase()}"
+
+    private fun txFingerprint(tx: Transaction): String = listOf(
+        tx.occurredAtEpochMs.toString(),
+        tx.type.name,
+        tx.amountMinor.toString(),
+        tx.feeMinor.toString(),
+        tx.accountId,
+        tx.toAccountId.orEmpty(),
+        tx.categoryId.orEmpty(),
+        tx.subcategoryId.orEmpty(),
+        tx.note.trim()
+    ).joinToString("|")
 }

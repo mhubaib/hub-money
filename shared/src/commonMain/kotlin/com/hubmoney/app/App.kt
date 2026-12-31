@@ -1,26 +1,35 @@
 package com.hubmoney.app
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -31,6 +40,11 @@ import androidx.navigation.toRoute
 import com.hubmoney.app.core.di.appModule
 import com.hubmoney.app.core.navigation.Route
 import com.hubmoney.app.core.theme.HubMoneyTheme
+import com.hubmoney.app.core.theme.HubMoneyTokens
+import com.hubmoney.app.core.theme.ThemeMode
+import com.hubmoney.app.core.theme.loadSavedThemeMode
+import com.hubmoney.app.core.theme.saveThemeMode
+import com.hubmoney.app.domain.model.TransactionType
 import com.hubmoney.app.core.ui.LoadingScreen
 import com.hubmoney.app.presentation.accounts.AccountsScreen
 import com.hubmoney.app.presentation.accounts.AccountsViewModel
@@ -60,28 +74,52 @@ private data class BottomNavTab(
 
 private val bottomTabs = listOf(
     BottomNavTab(Route.Dashboard, "Beranda", Icons.Rounded.Dashboard),
-    BottomNavTab(Route.Transactions, "Transaksi", Icons.Rounded.ReceiptLong),
+    BottomNavTab(Route.Transactions, "Transaksi", Icons.AutoMirrored.Rounded.ReceiptLong),
     BottomNavTab(Route.Accounts, "Akun", Icons.Rounded.AccountBalanceWallet),
     BottomNavTab(Route.Categories, "Kategori", Icons.Rounded.Category),
     BottomNavTab(Route.Settings, "Menu", Icons.Rounded.Settings)
 )
 
 @Composable
-fun App(firebaseConfigured: Boolean = true) {
-    HubMoneyTheme {
+fun App(
+    firebaseConfigured: Boolean = true,
+    onDarkThemeChanged: (Boolean) -> Unit = {}
+) {
+    var themeMode by remember { mutableStateOf(loadSavedThemeMode()) }
+    val systemDark = isSystemInDarkTheme()
+    val useDarkTheme = when (themeMode) {
+        ThemeMode.SYSTEM -> systemDark
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+
+    LaunchedEffect(useDarkTheme) {
+        onDarkThemeChanged(useDarkTheme)
+    }
+
+    HubMoneyTheme(darkTheme = useDarkTheme) {
         if (!firebaseConfigured) {
             FirebaseSetupRequiredScreen()
             return@HubMoneyTheme
         }
 
         KoinApplication(application = { modules(appModule) }) {
-            HubMoneyRoot()
+            HubMoneyRoot(
+                themeMode = themeMode,
+                onThemeModeChange = { newMode ->
+                    themeMode = newMode
+                    saveThemeMode(newMode)
+                }
+            )
         }
     }
 }
 
 @Composable
-private fun HubMoneyRoot() {
+private fun HubMoneyRoot(
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit
+) {
     val authViewModel: AuthViewModel = koinViewModel()
     val authState by authViewModel.uiState.collectAsState()
 
@@ -119,12 +157,20 @@ private fun HubMoneyRoot() {
             }
         }
     } else {
-        MainShell(authViewModel = authViewModel)
+        MainShell(
+            authViewModel = authViewModel,
+            themeMode = themeMode,
+            onThemeModeChange = onThemeModeChange
+        )
     }
 }
 
 @Composable
-private fun MainShell(authViewModel: AuthViewModel) {
+private fun MainShell(
+    authViewModel: AuthViewModel,
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
@@ -151,23 +197,39 @@ private fun MainShell(authViewModel: AuthViewModel) {
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar {
-                    bottomTabs.forEach { tab ->
-                        val selected = currentDestination?.hasRoute(tab.route::class) == true
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
+                Column {
+                    HorizontalDivider(
+                        thickness = HubMoneyTokens.HairlineWidth,
+                        color = HubMoneyTheme.semantic.borderSubtle
+                    )
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp
+                    ) {
+                        bottomTabs.forEach { tab ->
+                            val selected = currentDestination?.hasRoute(tab.route::class) == true
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
                                     }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) }
-                        )
+                                },
+                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                label = { Text(tab.label, style = MaterialTheme.typography.labelMedium) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -187,6 +249,14 @@ private fun MainShell(authViewModel: AuthViewModel) {
                     DashboardScreen(
                         uiState = state,
                         onAddTransaction = { navController.navigate(Route.TransactionForm(null)) },
+                        onQuickTransfer = {
+                            navController.navigate(
+                                Route.TransactionForm(
+                                    transactionId = null,
+                                    initialType = TransactionType.TRANSFER.name
+                                )
+                            )
+                        },
                         onOpenTransactions = {
                             navController.navigate(Route.Transactions) {
                                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -196,6 +266,13 @@ private fun MainShell(authViewModel: AuthViewModel) {
                         },
                         onOpenAccounts = {
                             navController.navigate(Route.Accounts) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        onOpenSettings = {
+                            navController.navigate(Route.Settings) {
                                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
@@ -224,6 +301,9 @@ private fun MainShell(authViewModel: AuthViewModel) {
                     val route = entry.toRoute<Route.TransactionForm>()
                     val state by transactionsViewModel.uiState.collectAsState()
                     val existing = transactionsViewModel.findTransaction(route.transactionId)
+                    val initialType = route.initialType?.let { name ->
+                        TransactionType.entries.firstOrNull { it.name == name }
+                    }
                     TransactionFormScreen(
                         existing = existing,
                         uiState = state,
@@ -246,7 +326,8 @@ private fun MainShell(authViewModel: AuthViewModel) {
                         },
                         onDelete = { tx ->
                             transactionsViewModel.deleteTransaction(tx) { navController.popBackStack() }
-                        }
+                        },
+                        initialType = initialType
                     )
                 }
 
@@ -283,6 +364,8 @@ private fun MainShell(authViewModel: AuthViewModel) {
                     SettingsScreen(
                         uiState = state,
                         messages = settingsViewModel.messages,
+                        themeMode = themeMode,
+                        onThemeModeChange = onThemeModeChange,
                         onOpenCategories = {
                             navController.navigate(Route.Categories) {
                                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -294,6 +377,7 @@ private fun MainShell(authViewModel: AuthViewModel) {
                         onRecalculateBalances = settingsViewModel::recalculateAllBalances,
                         onSyncFcmToken = settingsViewModel::syncFcmToken,
                         onUpdateDailyReminder = settingsViewModel::updateDailyReminder,
+                        onClearAllTransactions = settingsViewModel::clearAllTransactions,
                         onSignOut = authViewModel::signOut
                     )
                 }
@@ -307,6 +391,7 @@ private fun MainShell(authViewModel: AuthViewModel) {
                         onPrepareJsonExport = settingsViewModel::prepareJsonExport,
                         onPrepareCsvExport = settingsViewModel::prepareCsvExport,
                         onJsonFilePicked = settingsViewModel::onJsonFilePicked,
+                        onCsvFilePicked = settingsViewModel::onCsvFilePicked,
                         onDismissPreview = settingsViewModel::dismissImportPreview,
                         onConfirmImport = settingsViewModel::confirmImport
                     )

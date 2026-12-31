@@ -1,5 +1,8 @@
 package com.hubmoney.app.presentation.auth
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,25 +11,26 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.CheckCircleOutline
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,12 +49,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.hubmoney.app.core.theme.HubMoneyTheme
+import com.hubmoney.app.core.theme.HubMoneyTokens
+import com.hubmoney.app.core.ui.SurfaceSectionCard
+import com.hubmoney.app.core.ui.TintedIconBadge
 import com.mmk.kmpauth.google.GoogleButtonUiContainer
 
 @Composable
@@ -67,42 +80,29 @@ fun LoginScreen(
     var showPassword by remember { mutableStateOf(false) }
     var showForgotDialog by remember { mutableStateOf(false) }
 
-    Scaffold { padding ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.Start,
             verticalArrangement = Arrangement.Center
         ) {
-            Surface(
-                color = MaterialTheme.colorScheme.primaryContainer,
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.size(68.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.AccountBalanceWallet,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.height(16.dp))
+            HubMoneyBrandMark(size = 48.dp)
+            Spacer(Modifier.height(20.dp))
             Text(
-                text = "Hub Money",
+                text = "Masuk ke Hub Money",
                 style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.primary
+                color = MaterialTheme.colorScheme.onBackground
             )
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "Catat pemasukan, pengeluaran, dan transfer pribadi Anda dengan rapi.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Spacer(Modifier.height(28.dp))
@@ -117,6 +117,7 @@ fun LoginScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 singleLine = true,
                 enabled = !uiState.isLoading,
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(12.dp))
@@ -137,6 +138,7 @@ fun LoginScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 singleLine = true,
                 enabled = !uiState.isLoading,
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -152,10 +154,13 @@ fun LoginScreen(
                 }
             }
 
+            Spacer(Modifier.height(4.dp))
+
             Button(
                 onClick = { onLogin(email, password) },
                 enabled = !uiState.isLoading,
-                modifier = Modifier.fillMaxWidth().height(50.dp)
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp)
             ) {
                 if (uiState.isLoading) {
                     CircularProgressIndicator(
@@ -164,24 +169,32 @@ fun LoginScreen(
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                 } else {
-                    Text("Masuk")
+                    Text("Masuk", style = MaterialTheme.typography.titleMedium)
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                HorizontalDivider(modifier = Modifier.weight(1f))
+                HorizontalDivider(
+                    modifier = Modifier.weight(1f),
+                    thickness = HubMoneyTokens.HairlineWidth,
+                    color = HubMoneyTheme.semantic.borderSubtle
+                )
                 Text(
                     text = "  atau  ",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                HorizontalDivider(modifier = Modifier.weight(1f))
+                HorizontalDivider(
+                    modifier = Modifier.weight(1f),
+                    thickness = HubMoneyTokens.HairlineWidth,
+                    color = HubMoneyTheme.semantic.borderSubtle
+                )
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
 
             GoogleButtonUiContainer(
                 onGoogleSignInResult = { googleUser ->
@@ -195,17 +208,46 @@ fun LoginScreen(
                 OutlinedButton(
                     onClick = { this.onClick() },
                     enabled = !uiState.isLoading,
-                    modifier = Modifier.fillMaxWidth().height(50.dp)
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(HubMoneyTokens.HairlineWidth, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
                 ) {
-                    Text("G", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "G",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
                     Spacer(Modifier.width(10.dp))
-                    Text("Masuk dengan Google")
+                    Text(
+                        text = "Masuk dengan Google",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
 
-            Spacer(Modifier.height(20.dp))
-            TextButton(onClick = onNavigateToRegister, enabled = !uiState.isLoading) {
-                Text("Belum punya akun? Daftar sekarang")
+            Spacer(Modifier.height(24.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Belum punya akun?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(onClick = onNavigateToRegister, enabled = !uiState.isLoading) {
+                    Text("Daftar sekarang", fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
@@ -219,7 +261,8 @@ fun LoginScreen(
                 Column {
                     Text(
                         "Masukkan email akun Anda. Kami akan mengirimkan tautan untuk mengatur ulang password.",
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
@@ -228,15 +271,19 @@ fun LoginScreen(
                         label = { Text("Email") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    showForgotDialog = false
-                    onForgotPassword(resetEmail)
-                }) {
+                Button(
+                    shape = RoundedCornerShape(12.dp),
+                    onClick = {
+                        showForgotDialog = false
+                        onForgotPassword(resetEmail)
+                    }
+                ) {
                     Text("Kirim")
                 }
             },
@@ -262,27 +309,29 @@ fun RegisterScreen(
     var confirmPassword by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
 
-    Scaffold { padding ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.Start,
             verticalArrangement = Arrangement.Center
         ) {
+            HubMoneyBrandMark(size = 44.dp)
+            Spacer(Modifier.height(20.dp))
             Text(
                 text = "Buat Akun Baru",
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.headlineLarge,
                 color = MaterialTheme.colorScheme.onBackground
             )
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "Mulai kelola keuangan pribadi Anda dengan Hub Money.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(24.dp))
 
@@ -295,6 +344,7 @@ fun RegisterScreen(
                 leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null) },
                 singleLine = true,
                 enabled = !uiState.isLoading,
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(12.dp))
@@ -306,6 +356,7 @@ fun RegisterScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 singleLine = true,
                 enabled = !uiState.isLoading,
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(12.dp))
@@ -326,6 +377,7 @@ fun RegisterScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 singleLine = true,
                 enabled = !uiState.isLoading,
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
             Spacer(Modifier.height(12.dp))
@@ -338,6 +390,7 @@ fun RegisterScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 singleLine = true,
                 enabled = !uiState.isLoading,
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             )
 
@@ -345,7 +398,8 @@ fun RegisterScreen(
             Button(
                 onClick = { onRegister(name, email, password, confirmPassword) },
                 enabled = !uiState.isLoading,
-                modifier = Modifier.fillMaxWidth().height(50.dp)
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp)
             ) {
                 if (uiState.isLoading) {
                     CircularProgressIndicator(
@@ -354,13 +408,24 @@ fun RegisterScreen(
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                 } else {
-                    Text("Daftar")
+                    Text("Daftar", style = MaterialTheme.typography.titleMedium)
                 }
             }
 
             Spacer(Modifier.height(16.dp))
-            TextButton(onClick = onNavigateToLogin, enabled = !uiState.isLoading) {
-                Text("Sudah punya akun? Masuk")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Sudah punya akun?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(onClick = onNavigateToLogin, enabled = !uiState.isLoading) {
+                    Text("Masuk", fontWeight = FontWeight.SemiBold)
+                }
             }
         }
     }
@@ -368,7 +433,7 @@ fun RegisterScreen(
 
 @Composable
 fun FirebaseSetupRequiredScreen() {
-    Scaffold { padding ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -377,11 +442,10 @@ fun FirebaseSetupRequiredScreen() {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = Icons.Rounded.CloudOff,
-                contentDescription = null,
+            TintedIconBadge(
+                icon = Icons.Rounded.CloudOff,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(56.dp)
+                size = 60.dp
             )
             Spacer(Modifier.height(16.dp))
             Text(
@@ -389,17 +453,17 @@ fun FirebaseSetupRequiredScreen() {
                 style = MaterialTheme.typography.headlineMedium,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(12.dp))
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Langkah aktivasi Hub Money:", style = MaterialTheme.typography.titleMedium)
-                    Text("1. Buat project di Firebase Console & daftarkan app Android dengan package com.hubmoney.app.", style = MaterialTheme.typography.bodyMedium)
-                    Text("2. Aktifkan Auth (Email/Password & Google) + Cloud Firestore + Cloud Messaging.", style = MaterialTheme.typography.bodyMedium)
-                    Text("3. Tambahkan SHA-1 debug keystore agar Google Sign-In berfungsi.", style = MaterialTheme.typography.bodyMedium)
-                    Text("4. Simpan google-services.json ke folder androidApp/ lalu build ulang aplikasi.", style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(16.dp))
+            SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("Langkah aktivasi Hub Money", style = MaterialTheme.typography.titleMedium)
+                    SetupStepRow(1, "Buat project di Firebase Console & daftarkan app Android dengan package com.hubmoney.app.")
+                    SetupStepRow(2, "Aktifkan Auth (Email/Password & Google) + Cloud Firestore + Cloud Messaging.")
+                    SetupStepRow(3, "Tambahkan SHA-1 debug keystore agar Google Sign-In berfungsi.")
+                    SetupStepRow(4, "Simpan google-services.json ke folder androidApp/ lalu build ulang aplikasi.")
                 }
             }
         }
@@ -407,30 +471,120 @@ fun FirebaseSetupRequiredScreen() {
 }
 
 @Composable
-private fun FeedbackBanner(errorMessage: String?, infoMessage: String?) {
-    if (!errorMessage.isNullOrBlank()) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-            modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)
+private fun SetupStepRow(number: Int, text: String) {
+    Row(
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
         ) {
             Text(
-                text = errorMessage,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(12.dp)
+                text = number.toString(),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onPrimaryContainer
             )
         }
-    } else if (!infoMessage.isNullOrBlank()) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun HubMoneyBrandMark(size: Dp = 48.dp) {
+    val semantic = HubMoneyTheme.semantic
+    Surface(
+        modifier = Modifier.size(size),
+        shape = RoundedCornerShape(14.dp),
+        color = semantic.heroSurface,
+        border = BorderStroke(HubMoneyTokens.HairlineWidth, semantic.heroBorder)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val center = Offset(this.size.width * 0.92f, this.size.height * 0.14f)
+                drawCircle(
+                    color = semantic.heroAccent.copy(alpha = 0.25f),
+                    radius = this.size.width * 0.45f,
+                    center = center,
+                    style = Stroke(width = 1.5.dp.toPx())
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.08f),
+                    radius = this.size.width * 0.72f,
+                    center = center,
+                    style = Stroke(width = 1.2.dp.toPx())
+                )
+            }
+            Text(
+                text = "H",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = semantic.heroAccent
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeedbackBanner(errorMessage: String?, infoMessage: String?) {
+    if (!errorMessage.isNullOrBlank()) {
+        SurfaceSectionCard(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.3f),
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)
         ) {
-            Text(
-                text = infoMessage,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(12.dp)
-            )
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ErrorOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = errorMessage,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    } else if (!infoMessage.isNullOrBlank()) {
+        SurfaceSectionCard(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)
+        ) {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircleOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = infoMessage,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
     }
 }

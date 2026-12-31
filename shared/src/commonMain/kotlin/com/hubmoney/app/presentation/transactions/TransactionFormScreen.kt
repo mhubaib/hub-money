@@ -1,42 +1,46 @@
 package com.hubmoney.app.presentation.transactions
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -49,12 +53,22 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.hubmoney.app.core.theme.HubMoneyColors
+import com.hubmoney.app.core.theme.HubMoneyTheme
+import com.hubmoney.app.core.theme.HubMoneyTokens
+import com.hubmoney.app.core.theme.tabular
 import com.hubmoney.app.core.ui.ConfirmDialog
+import com.hubmoney.app.core.ui.EyebrowSectionLabel
+import com.hubmoney.app.core.ui.HeroAmountInput
 import com.hubmoney.app.core.ui.IdrAmountTextField
+import com.hubmoney.app.core.ui.PillSegmentedSelector
+import com.hubmoney.app.core.ui.SurfaceSectionCard
+import com.hubmoney.app.core.ui.hubMoneyTopBarColors
 import com.hubmoney.app.core.util.DateTimeFormatter
 import com.hubmoney.app.core.util.IdrFormatter
 import com.hubmoney.app.core.util.currentEpochMs
@@ -65,10 +79,16 @@ import com.hubmoney.app.domain.usecase.CategoryFilterHelper
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
-import kotlin.time.Instant
 import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private enum class ActivePickerSheet {
+    FROM_ACCOUNT,
+    TO_ACCOUNT,
+    CATEGORY
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionFormScreen(
     existing: Transaction?,
@@ -87,14 +107,18 @@ fun TransactionFormScreen(
         note: String,
         occurredAtEpochMs: Long
     ) -> Unit,
-    onDelete: (Transaction) -> Unit
+    onDelete: (Transaction) -> Unit,
+    initialType: TransactionType? = null
 ) {
+    val semantic = HubMoneyTheme.semantic
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(messages) {
         messages.collect { snackbarHostState.showSnackbar(it) }
     }
 
-    var type by remember(existing) { mutableStateOf(existing?.type ?: TransactionType.EXPENSE) }
+    var type by remember(existing, initialType) {
+        mutableStateOf(existing?.type ?: initialType ?: TransactionType.EXPENSE)
+    }
     var amountDigits by remember(existing) { mutableStateOf(existing?.amountMinor?.toString().orEmpty()) }
     var feeDigits by remember(existing) {
         mutableStateOf(existing?.feeMinor?.takeIf { it > 0L }?.toString().orEmpty())
@@ -116,44 +140,64 @@ fun TransactionFormScreen(
         mutableStateOf(existing?.occurredAtEpochMs ?: currentEpochMs())
     }
 
+    var activeSheet by remember { mutableStateOf<ActivePickerSheet?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
     val availableAccounts = remember(uiState.accounts, existing) {
-        uiState.accounts
-            .filter { it.isActive || it.id == existing?.accountId || it.id == existing?.toAccountId }
-            .sortedWith(compareBy({ !it.isActive }, { it.sortOrder }, { it.name.lowercase() }))
+        uiState.accounts.filter {
+            it.isActive || it.id == existing?.accountId || it.id == existing?.toAccountId
+        }
     }
 
-    val categoryType = if (type == TransactionType.INCOME) CategoryType.INCOME else CategoryType.EXPENSE
-    val availableCategories = remember(uiState.categories, type, existing) {
-        if (type == TransactionType.TRANSFER) emptyList()
-        else CategoryFilterHelper.pickerCategories(
+    val targetCategoryType = if (type == TransactionType.INCOME) CategoryType.INCOME else CategoryType.EXPENSE
+    val availableCategories = remember(uiState.categories, targetCategoryType, existing) {
+        CategoryFilterHelper.pickerCategories(
             categories = uiState.categories,
-            type = categoryType,
-            currentlySelectedCategoryId = if (existing?.type == type) existing.categoryId else null
+            type = targetCategoryType,
+            currentlySelectedCategoryId = existing?.categoryId
         )
     }
 
-    val availableSubcategories = remember(uiState.categories, uiState.subcategories, categoryId, existing) {
-        val catId = categoryId
-        if (type == TransactionType.TRANSFER || catId == null) emptyList()
-        else CategoryFilterHelper.pickerSubcategories(
-            categories = uiState.categories,
-            subcategories = uiState.subcategories,
-            categoryId = catId,
-            currentlySelectedSubcategoryId = if (existing?.categoryId == catId) existing.subcategoryId else null
-        )
+    LaunchedEffect(type, availableCategories) {
+        if (type != TransactionType.TRANSFER && categoryId == null && availableCategories.isNotEmpty()) {
+            categoryId = availableCategories.first().id
+        }
+    }
+
+    val selectedAccount = remember(uiState.accounts, accountId) {
+        uiState.accounts.firstOrNull { it.id == accountId }
+    }
+    val selectedToAccount = remember(uiState.accounts, toAccountId) {
+        toAccountId?.let { id -> uiState.accounts.firstOrNull { it.id == id } }
+    }
+    val selectedCategory = remember(uiState.categories, categoryId) {
+        categoryId?.let { id -> uiState.categories.firstOrNull { it.id == id } }
+    }
+    val selectedSubcategory = remember(uiState.subcategories, subcategoryId) {
+        subcategoryId?.let { id -> uiState.subcategories.firstOrNull { it.id == id } }
     }
 
     val parsedAmount = IdrFormatter.parse(amountDigits) ?: 0L
     val parsedFee = if (type == TransactionType.TRANSFER) IdrFormatter.parse(feeDigits) ?: 0L else 0L
+    val accentColor = when (type) {
+        TransactionType.EXPENSE -> semantic.expense
+        TransactionType.INCOME -> semantic.income
+        TransactionType.TRANSFER -> semantic.transfer
+    }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
-                title = { Text(if (existing == null) "Catat Transaksi" else "Edit Transaksi") },
+                colors = hubMoneyTopBarColors(),
+                title = {
+                    Text(
+                        text = if (existing == null) "Catat Transaksi" else "Edit Transaksi",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
@@ -172,6 +216,61 @@ fun TransactionFormScreen(
                 }
             )
         },
+        bottomBar = {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .imePadding()
+                ) {
+                    HorizontalDivider(
+                        thickness = HubMoneyTokens.HairlineWidth,
+                        color = semantic.borderSubtle
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Button(
+                            enabled = !uiState.isSaving,
+                            onClick = {
+                                onSave(
+                                    existing,
+                                    type,
+                                    parsedAmount,
+                                    parsedFee,
+                                    accountId,
+                                    toAccountId,
+                                    categoryId,
+                                    subcategoryId,
+                                    note,
+                                    occurredAtEpochMs
+                                )
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                        ) {
+                            Text(
+                                text = when {
+                                    uiState.isSaving -> "Menyimpan..."
+                                    existing == null -> "Simpan Transaksi"
+                                    else -> "Simpan Perubahan"
+                                },
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                    }
+                }
+            }
+        },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
         Column(
@@ -179,202 +278,322 @@ fun TransactionFormScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                val options = listOf(TransactionType.EXPENSE, TransactionType.INCOME, TransactionType.TRANSFER)
-                options.forEachIndexed { idx, opt ->
-                    SegmentedButton(
-                        selected = type == opt,
-                        onClick = {
-                            if (type != opt) {
-                                type = opt
-                                categoryId = null
-                                subcategoryId = null
-                                if (opt != TransactionType.TRANSFER) {
-                                    toAccountId = null
-                                    feeDigits = ""
-                                }
-                            }
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(idx, options.size)
-                    ) {
-                        Text(opt.label)
+            PillSegmentedSelector(
+                options = listOf(TransactionType.EXPENSE, TransactionType.INCOME, TransactionType.TRANSFER),
+                selected = type,
+                labelProvider = { it.label },
+                onSelect = { opt ->
+                    if (type != opt) {
+                        type = opt
+                        categoryId = null
+                        subcategoryId = null
+                        if (opt != TransactionType.TRANSFER) {
+                            toAccountId = null
+                            feeDigits = ""
+                        }
                     }
                 }
-            }
-
-            IdrAmountTextField(
-                rawDigits = amountDigits,
-                onRawDigitsChange = { amountDigits = it },
-                label = "Nominal (IDR)"
             )
 
-            // Akun asal
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = if (type == TransactionType.TRANSFER) "Dari Akun" else "Akun",
-                    style = MaterialTheme.typography.labelLarge
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    availableAccounts.forEach { acc ->
-                        val label = if (acc.isActive) acc.name else "${acc.name} (Nonaktif)"
-                        FilterChip(
-                            selected = accountId == acc.id,
-                            onClick = {
-                                accountId = acc.id
-                                if (toAccountId == acc.id) toAccountId = null
+            HeroAmountInput(
+                rawDigits = amountDigits,
+                onRawDigitsChange = { amountDigits = it },
+                accentColor = accentColor,
+                label = "Nominal ${type.label}"
+            )
+
+            // Detail Transaksi (Selector Rows -> Bottom Sheet)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                EyebrowSectionLabel("Detail Transaksi")
+                SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
+                    if (type == TransactionType.TRANSFER) {
+                        PickerSelectorRow(
+                            label = "Dari Akun",
+                            value = selectedAccount?.let {
+                                if (it.isActive) it.name else "${it.name} (Nonaktif)"
+                            } ?: "Pilih akun asal",
+                            subtitle = selectedAccount?.let {
+                                "Saldo ${IdrFormatter.format(it.currentBalanceMinor)}"
                             },
-                            label = { Text(label) }
+                            iconKey = selectedAccount?.iconKey,
+                            colorHex = selectedAccount?.colorHex,
+                            isPlaceholder = selectedAccount == null,
+                            placeholderIcon = Icons.Rounded.AccountBalanceWallet,
+                            onClick = { activeSheet = ActivePickerSheet.FROM_ACCOUNT }
+                        )
+
+                        TransferSwapDivider(
+                            canSwap = selectedAccount != null && selectedToAccount != null,
+                            onSwap = {
+                                val target = toAccountId
+                                if (target != null) {
+                                    toAccountId = accountId
+                                    accountId = target
+                                }
+                            }
+                        )
+
+                        PickerSelectorRow(
+                            label = "Ke Akun",
+                            value = selectedToAccount?.let {
+                                if (it.isActive) it.name else "${it.name} (Nonaktif)"
+                            } ?: "Pilih akun tujuan",
+                            subtitle = selectedToAccount?.let {
+                                "Saldo ${IdrFormatter.format(it.currentBalanceMinor)}"
+                            },
+                            iconKey = selectedToAccount?.iconKey,
+                            colorHex = selectedToAccount?.colorHex,
+                            isPlaceholder = selectedToAccount == null,
+                            placeholderIcon = Icons.Rounded.AccountBalanceWallet,
+                            onClick = { activeSheet = ActivePickerSheet.TO_ACCOUNT }
+                        )
+                    } else {
+                        PickerSelectorRow(
+                            label = "Akun",
+                            value = selectedAccount?.let {
+                                if (it.isActive) it.name else "${it.name} (Nonaktif)"
+                            } ?: "Pilih akun",
+                            subtitle = selectedAccount?.let {
+                                "Saldo ${IdrFormatter.format(it.currentBalanceMinor)}"
+                            },
+                            iconKey = selectedAccount?.iconKey,
+                            colorHex = selectedAccount?.colorHex,
+                            isPlaceholder = selectedAccount == null,
+                            placeholderIcon = Icons.Rounded.AccountBalanceWallet,
+                            onClick = { activeSheet = ActivePickerSheet.FROM_ACCOUNT }
+                        )
+
+                        HorizontalDivider(
+                            thickness = HubMoneyTokens.HairlineWidth,
+                            color = semantic.borderSubtle,
+                            modifier = Modifier.padding(start = 64.dp, end = 16.dp)
+                        )
+
+                        PickerSelectorRow(
+                            label = "Kategori",
+                            value = selectedCategory?.let {
+                                if (it.isActive) it.name else "${it.name} (Nonaktif)"
+                            } ?: "Pilih kategori",
+                            subtitle = when {
+                                selectedCategory == null -> "Ketuk untuk memilih kategori"
+                                selectedSubcategory != null -> {
+                                    if (selectedSubcategory.isActive) {
+                                        selectedSubcategory.name
+                                    } else {
+                                        "${selectedSubcategory.name} (Nonaktif)"
+                                    }
+                                }
+                                else -> null
+                            },
+                            iconKey = selectedCategory?.iconKey,
+                            colorHex = selectedCategory?.colorHex,
+                            isPlaceholder = selectedCategory == null,
+                            onClick = { activeSheet = ActivePickerSheet.CATEGORY }
                         )
                     }
                 }
             }
 
             if (type == TransactionType.TRANSFER) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Ke Akun", style = MaterialTheme.typography.labelLarge)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        availableAccounts.filter { it.id != accountId }.forEach { acc ->
-                            val label = if (acc.isActive) acc.name else "${acc.name} (Nonaktif)"
-                            FilterChip(
-                                selected = toAccountId == acc.id,
-                                onClick = { toAccountId = acc.id },
-                                label = { Text(label) }
-                            )
-                        }
-                    }
-                }
-
                 IdrAmountTextField(
                     rawDigits = feeDigits,
                     onRawDigitsChange = { feeDigits = it },
-                    label = "Biaya Admin (Opsional, IDR)",
+                    label = "Biaya Admin (Opsional)",
                     supportingText = "Akan ikut memotong saldo akun pengirim."
                 )
 
                 if (parsedAmount > 0L) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = HubMoneyColors.FeeAmber.copy(alpha = 0.16f)),
-                        shape = RoundedCornerShape(12.dp),
+                    SurfaceSectionCard(
+                        containerColor = semantic.feeContainer,
+                        borderColor = semantic.fee.copy(alpha = 0.35f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = "Total terpotong dari akun asal: ${IdrFormatter.format(parsedAmount + parsedFee)}",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            TransferBreakdownRow(
+                                label = "Diterima akun tujuan",
+                                value = IdrFormatter.format(parsedAmount),
+                                valueColor = MaterialTheme.colorScheme.onSurface
                             )
-                            Text(
-                                text = "Diterima akun tujuan: ${IdrFormatter.format(parsedAmount)}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
+                            if (parsedFee > 0L) {
+                                TransferBreakdownRow(
+                                    label = "Biaya admin",
+                                    value = IdrFormatter.format(parsedFee),
+                                    valueColor = semantic.fee
+                                )
+                            }
+                            HorizontalDivider(
+                                thickness = HubMoneyTokens.HairlineWidth,
+                                color = semantic.fee.copy(alpha = 0.25f)
+                            )
+                            TransferBreakdownRow(
+                                label = "Total terpotong",
+                                value = IdrFormatter.format(parsedAmount + parsedFee),
+                                valueColor = MaterialTheme.colorScheme.onSurface,
+                                bold = true
                             )
                         }
                     }
                 }
-            } else {
-                // Kategori
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Kategori", style = MaterialTheme.typography.labelLarge)
-                    if (availableCategories.isEmpty()) {
-                        Text(
-                            text = "Belum ada kategori aktif untuk ${type.label}. Aktifkan atau tambahkan di menu Kategori.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+            }
+
+            // Grouped Date, Time & Note Card
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                EyebrowSectionLabel("Waktu & Catatan")
+                SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { showDatePicker = true }
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Text(
+                                text = DateTimeFormatter.formatDateShort(occurredAtEpochMs),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold).tabular(),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(HubMoneyTokens.HairlineWidth)
+                                .fillMaxHeight()
+                                .background(semantic.borderSubtle)
                         )
-                    } else {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            availableCategories.forEach { cat ->
-                                val label = if (cat.isActive) cat.name else "${cat.name} (Nonaktif)"
-                                FilterChip(
-                                    selected = categoryId == cat.id,
-                                    onClick = {
-                                        categoryId = cat.id
-                                        subcategoryId = null
-                                    },
-                                    label = { Text(label) }
-                                )
-                            }
+                        Row(
+                            modifier = Modifier
+                                .weight(0.75f)
+                                .clickable { showTimePicker = true }
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Text(
+                                text = DateTimeFormatter.formatTime(occurredAtEpochMs),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold).tabular(),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                         }
                     }
-                }
 
-                // Subkategori
-                if (categoryId != null && availableSubcategories.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Subkategori (Opsional)", style = MaterialTheme.typography.labelLarge)
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            availableSubcategories.forEach { sub ->
-                                val label = if (sub.isActive) sub.name else "${sub.name} (Nonaktif)"
-                                FilterChip(
-                                    selected = subcategoryId == sub.id,
-                                    onClick = {
-                                        subcategoryId = if (subcategoryId == sub.id) null else sub.id
-                                    },
-                                    label = { Text(label) }
+                    HorizontalDivider(
+                        thickness = HubMoneyTokens.HairlineWidth,
+                        color = semantic.borderSubtle
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.Top,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.EditNote,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (note.isEmpty()) {
+                                Text(
+                                    text = "Tambahkan catatan (opsional)...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                 )
                             }
+                            BasicTextField(
+                                value = note,
+                                onValueChange = { note = it },
+                                maxLines = 3,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                     }
                 }
             }
 
-            // Tanggal & Jam
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { showDatePicker = true },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
-                    Spacer(Modifier.padding(horizontal = 4.dp))
-                    Text(DateTimeFormatter.formatDateShort(occurredAtEpochMs))
-                }
-                OutlinedButton(
-                    onClick = { showTimePicker = true },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.Schedule, contentDescription = null)
-                    Spacer(Modifier.padding(horizontal = 4.dp))
-                    Text(DateTimeFormatter.formatTime(occurredAtEpochMs))
-                }
-            }
+            Spacer(Modifier.height(12.dp))
+        }
+    }
 
-            OutlinedTextField(
-                value = note,
-                onValueChange = { note = it },
-                label = { Text("Catatan (Opsional)") },
-                maxLines = 3,
-                modifier = Modifier.fillMaxWidth()
+    when (activeSheet) {
+        ActivePickerSheet.FROM_ACCOUNT -> {
+            AccountPickerBottomSheet(
+                title = if (type == TransactionType.TRANSFER) "Pilih Akun Asal" else "Pilih Akun",
+                accounts = availableAccounts,
+                selectedAccountId = accountId,
+                onSelect = { acc ->
+                    accountId = acc.id
+                    if (toAccountId == acc.id) toAccountId = null
+                    activeSheet = null
+                },
+                onDismiss = { activeSheet = null }
             )
-
-            Spacer(Modifier.height(4.dp))
-
-            Button(
-                enabled = !uiState.isSaving,
-                onClick = {
-                    onSave(
-                        existing,
-                        type,
-                        parsedAmount,
-                        parsedFee,
-                        accountId,
-                        toAccountId,
-                        categoryId,
-                        subcategoryId,
-                        note,
-                        occurredAtEpochMs
+        }
+        ActivePickerSheet.TO_ACCOUNT -> {
+            AccountPickerBottomSheet(
+                title = "Pilih Akun Tujuan",
+                accounts = availableAccounts.filter { it.id != accountId },
+                selectedAccountId = toAccountId,
+                onSelect = { acc ->
+                    toAccountId = acc.id
+                    activeSheet = null
+                },
+                onDismiss = { activeSheet = null }
+            )
+        }
+        ActivePickerSheet.CATEGORY -> {
+            CategoryPickerBottomSheet(
+                title = "Pilih Kategori ${type.label}",
+                categories = availableCategories,
+                selectedCategoryId = categoryId,
+                selectedSubcategoryId = subcategoryId,
+                subcategoriesFor = { catId ->
+                    CategoryFilterHelper.pickerSubcategories(
+                        categories = uiState.categories,
+                        subcategories = uiState.subcategories,
+                        categoryId = catId,
+                        currentlySelectedSubcategoryId = existing?.subcategoryId
                     )
                 },
-                modifier = Modifier.fillMaxWidth().height(52.dp)
-            ) {
-                Text(if (uiState.isSaving) "Menyimpan..." else if (existing == null) "Simpan Transaksi" else "Simpan Perubahan")
-            }
+                onSelect = { cat, sub ->
+                    categoryId = cat.id
+                    subcategoryId = sub?.id
+                    activeSheet = null
+                },
+                onDismiss = { activeSheet = null }
+            )
         }
+        null -> Unit
     }
 
     if (showDatePicker) {
@@ -445,6 +664,31 @@ fun TransactionFormScreen(
                 onDelete(existing)
             },
             onDismiss = { showDeleteConfirm = false }
+        )
+    }
+}
+
+@Composable
+private fun TransferBreakdownRow(
+    label: String,
+    value: String,
+    valueColor: Color,
+    bold: Boolean = false
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = if (bold) MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold) else MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = value,
+            style = (if (bold) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)).tabular(),
+            color = valueColor
         )
     }
 }

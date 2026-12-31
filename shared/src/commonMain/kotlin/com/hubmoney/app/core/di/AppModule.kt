@@ -13,11 +13,13 @@ import com.hubmoney.app.domain.repository.CategoryRepository
 import com.hubmoney.app.domain.repository.NotificationRepository
 import com.hubmoney.app.domain.repository.TransactionRepository
 import com.hubmoney.app.domain.usecase.CalculateMonthlySummaryUseCase
+import com.hubmoney.app.domain.usecase.ClearAllTransactionsUseCase
 import com.hubmoney.app.domain.usecase.DeleteTransactionUseCase
 import com.hubmoney.app.domain.usecase.ExecuteBackupImportUseCase
 import com.hubmoney.app.domain.usecase.ExportBackupJsonUseCase
 import com.hubmoney.app.domain.usecase.ExportTransactionsCsvUseCase
 import com.hubmoney.app.domain.usecase.PreviewBackupImportUseCase
+import com.hubmoney.app.domain.usecase.PreviewCsvImportUseCase
 import com.hubmoney.app.domain.usecase.RecalculateAccountBalancesUseCase
 import com.hubmoney.app.domain.usecase.SaveTransactionUseCase
 import com.hubmoney.app.presentation.accounts.AccountsViewModel
@@ -49,7 +51,9 @@ val appModule = module {
     factory { ExportBackupJsonUseCase(get(), get(), get(), get()) }
     factory { ExportTransactionsCsvUseCase(get(), get(), get(), get()) }
     factory { PreviewBackupImportUseCase(get(), get(), get(), get()) }
+    factory { PreviewCsvImportUseCase(get(), get(), get(), get()) }
     factory { ExecuteBackupImportUseCase(get(), get(), get(), get()) }
+    factory { ClearAllTransactionsUseCase(get(), get()) }
 
     // ViewModels
     viewModelOf(::AuthViewModel)
