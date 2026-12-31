@@ -256,18 +256,20 @@ fun TransactionFormScreen(
 
                 if (parsedAmount > 0L) {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = HubMoneyColors.FeeAmberContainer.copy(alpha = 0.55f)),
+                        colors = CardDefaults.cardColors(containerColor = HubMoneyColors.FeeAmber.copy(alpha = 0.16f)),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text(
                                 text = "Total terpotong dari akun asal: ${IdrFormatter.format(parsedAmount + parsedFee)}",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 text = "Diterima akun tujuan: ${IdrFormatter.format(parsedAmount)}",
-                                style = MaterialTheme.typography.bodyMedium
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
                     }

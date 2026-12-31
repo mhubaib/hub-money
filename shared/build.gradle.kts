@@ -71,7 +71,6 @@ kotlin {
 
             implementation(libs.kmpauth.core)
             implementation(libs.kmpauth.google)
-            implementation(libs.kmpauth.firebase.google)
 
             implementation(libs.kmpnotifier.push.firebase)
 

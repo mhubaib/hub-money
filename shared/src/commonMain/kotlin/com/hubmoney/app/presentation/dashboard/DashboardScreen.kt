@@ -36,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -288,9 +287,10 @@ private fun HeroMetricPill(
     icon: ImageVector,
     modifier: Modifier = Modifier
 ) {
+    val contentColor = MaterialTheme.colorScheme.onPrimary
     Card(
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.15f)),
+        colors = CardDefaults.cardColors(containerColor = contentColor.copy(alpha = 0.12f)),
         modifier = modifier
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -298,21 +298,21 @@ private fun HeroMetricPill(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = contentColor,
                     modifier = Modifier.height(16.dp)
                 )
                 Spacer(Modifier.width(4.dp))
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelMedium,
-                    color = Color.White.copy(alpha = 0.85f)
+                    color = contentColor.copy(alpha = 0.85f)
                 )
             }
             Spacer(Modifier.height(4.dp))
             Text(
                 text = IdrFormatter.format(amountMinor),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color.White,
+                color = contentColor,
                 maxLines = 1
             )
         }

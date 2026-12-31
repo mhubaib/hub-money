@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -11,6 +12,16 @@ if (hasGoogleServicesJson) {
 } else {
     logger.lifecycle("Hub Money: androidApp/google-services.json belum ditemukan; plugin google-services dilewati sementara.")
 }
+
+val signingPropertiesFile = rootProject.file("signing.properties")
+val signingProperties = Properties().apply {
+    if (signingPropertiesFile.exists()) {
+        signingPropertiesFile.inputStream().use { load(it) }
+    }
+}
+val hasReleaseSigning = signingPropertiesFile.exists() &&
+    listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+        .all { !signingProperties.getProperty(it).isNullOrBlank() }
 
 kotlin {
     compilerOptions {
@@ -47,6 +58,17 @@ android {
         versionName = "1.0.0"
         buildConfigField("boolean", "FIREBASE_CONFIGURED", hasGoogleServicesJson.toString())
     }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                val storePath = signingProperties.getProperty("storeFile")
+                storeFile = rootProject.file(storePath)
+                storePassword = signingProperties.getProperty("storePassword")
+                keyAlias = signingProperties.getProperty("keyAlias")
+                keyPassword = signingProperties.getProperty("keyPassword")
+            }
+        }
+    }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -54,7 +76,11 @@ android {
     }
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
