@@ -21,6 +21,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -31,6 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -40,6 +44,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.hubmoney.app.core.di.appModule
 import com.hubmoney.app.core.navigation.Route
+import com.hubmoney.app.core.security.BiometricLockGuard
+import com.hubmoney.app.core.security.loadBiometricLockEnabled
+import com.hubmoney.app.core.security.saveBiometricLockEnabled
+import com.hubmoney.app.core.security.shouldMarkPendingRelockOnStop
 import com.hubmoney.app.core.theme.HubMoneyTheme
 import com.hubmoney.app.core.theme.HubMoneyTokens
 import com.hubmoney.app.core.theme.ThemeMode
@@ -51,6 +59,7 @@ import com.hubmoney.app.presentation.accounts.AccountsScreen
 import com.hubmoney.app.presentation.accounts.AccountsViewModel
 import com.hubmoney.app.presentation.auth.AuthEvent
 import com.hubmoney.app.presentation.auth.AuthViewModel
+import com.hubmoney.app.presentation.auth.BiometricLockScreen
 import com.hubmoney.app.presentation.auth.FirebaseSetupRequiredScreen
 import com.hubmoney.app.presentation.auth.LoginScreen
 import com.hubmoney.app.presentation.auth.RegisterScreen
@@ -89,6 +98,7 @@ fun App(
     onDarkThemeChanged: (Boolean) -> Unit = {}
 ) {
     var themeMode by remember { mutableStateOf(loadSavedThemeMode()) }
+    var biometricLockEnabled by remember { mutableStateOf(loadBiometricLockEnabled()) }
     val systemDark = isSystemInDarkTheme()
     val useDarkTheme = when (themeMode) {
         ThemeMode.SYSTEM -> systemDark
@@ -112,6 +122,11 @@ fun App(
                 onThemeModeChange = { newMode ->
                     themeMode = newMode
                     saveThemeMode(newMode)
+                },
+                biometricLockEnabled = biometricLockEnabled,
+                onBiometricLockChanged = { enabled ->
+                    biometricLockEnabled = enabled
+                    saveBiometricLockEnabled(enabled)
                 }
             )
         }
@@ -121,17 +136,70 @@ fun App(
 @Composable
 private fun HubMoneyRoot(
     themeMode: ThemeMode,
-    onThemeModeChange: (ThemeMode) -> Unit
+    onThemeModeChange: (ThemeMode) -> Unit,
+    biometricLockEnabled: Boolean,
+    onBiometricLockChanged: (Boolean) -> Unit
 ) {
     val authViewModel: AuthViewModel = koinViewModel()
     val authState by authViewModel.uiState.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    var isAppUnlocked by rememberSaveable { mutableStateOf(!biometricLockEnabled) }
+    var pendingRelock by remember { mutableStateOf(false) }
+    var sawLoggedOutState by remember { mutableStateOf(false) }
+
+    val isLoggedIn = authState.currentUser != null
+
+    LaunchedEffect(authState.isCheckingSession, isLoggedIn) {
+        if (!authState.isCheckingSession && !isLoggedIn) {
+            sawLoggedOutState = true
+            pendingRelock = false
+        } else if (!authState.isCheckingSession && isLoggedIn && sawLoggedOutState) {
+            // Fresh sign-in: avoid an immediate redundant biometric prompt.
+            sawLoggedOutState = false
+            isAppUnlocked = true
+            pendingRelock = false
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, biometricLockEnabled, isLoggedIn) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    val wasSuppressed = BiometricLockGuard.consumeSuppressOnStop()
+                    if (
+                        shouldMarkPendingRelockOnStop(
+                            biometricEnabled = biometricLockEnabled,
+                            isLoggedIn = isLoggedIn,
+                            isUnlocked = isAppUnlocked,
+                            isPromptInProgress = BiometricLockGuard.isPromptInProgress,
+                            wasSuppressed = wasSuppressed
+                        )
+                    ) {
+                        pendingRelock = true
+                    }
+                }
+                Lifecycle.Event.ON_START -> {
+                    if (pendingRelock) {
+                        pendingRelock = false
+                        if (biometricLockEnabled && isLoggedIn) {
+                            isAppUnlocked = false
+                        }
+                    }
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     if (authState.isCheckingSession) {
         LoadingScreen("Memeriksa sesi...")
         return
     }
 
-    if (authState.currentUser == null) {
+    if (!isLoggedIn) {
         val authNavController = rememberNavController()
         NavHost(navController = authNavController, startDestination = Route.Login) {
             composable<Route.Login> {
@@ -160,11 +228,32 @@ private fun HubMoneyRoot(
             }
         }
     } else {
-        MainShell(
-            authViewModel = authViewModel,
-            themeMode = themeMode,
-            onThemeModeChange = onThemeModeChange
-        )
+        Box {
+            MainShell(
+                authViewModel = authViewModel,
+                themeMode = themeMode,
+                onThemeModeChange = onThemeModeChange,
+                biometricLockEnabled = biometricLockEnabled,
+                onBiometricLockChanged = { enabled ->
+                    onBiometricLockChanged(enabled)
+                    isAppUnlocked = true
+                    pendingRelock = false
+                }
+            )
+            if (biometricLockEnabled && !isAppUnlocked) {
+                BiometricLockScreen(
+                    onUnlocked = {
+                        isAppUnlocked = true
+                        pendingRelock = false
+                    },
+                    onSignOut = {
+                        BiometricLockGuard.reset()
+                        pendingRelock = false
+                        authViewModel.signOut()
+                    }
+                )
+            }
+        }
     }
 }
 
@@ -172,7 +261,9 @@ private fun HubMoneyRoot(
 private fun MainShell(
     authViewModel: AuthViewModel,
     themeMode: ThemeMode,
-    onThemeModeChange: (ThemeMode) -> Unit
+    onThemeModeChange: (ThemeMode) -> Unit,
+    biometricLockEnabled: Boolean,
+    onBiometricLockChanged: (Boolean) -> Unit
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -390,6 +481,8 @@ private fun MainShell(
                         messages = settingsViewModel.messages,
                         themeMode = themeMode,
                         onThemeModeChange = onThemeModeChange,
+                        biometricLockEnabled = biometricLockEnabled,
+                        onBiometricLockChanged = onBiometricLockChanged,
                         onOpenCategories = {
                             navController.navigate(Route.Categories) {
                                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }

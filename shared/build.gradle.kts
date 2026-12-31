@@ -43,6 +43,7 @@ kotlin {
     }
     sourceSets {
         androidMain.dependencies {
+            implementation(libs.androidx.biometric)
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
         }

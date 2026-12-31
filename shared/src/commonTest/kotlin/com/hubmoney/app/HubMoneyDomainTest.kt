@@ -1,5 +1,7 @@
 package com.hubmoney.app
 
+import com.hubmoney.app.core.security.BiometricLockGuard
+import com.hubmoney.app.core.security.shouldMarkPendingRelockOnStop
 import com.hubmoney.app.core.util.AppResult
 import com.hubmoney.app.core.util.IdrFormatter
 import com.hubmoney.app.data.codec.CsvTransactionCodec
@@ -428,6 +430,32 @@ class HubMoneyDomainTest {
         // Akun filter mencocokkan akun asal maupun tujuan transfer
         assertEquals(listOf("t1", "t4"), filterMonthTransactions(txs, TransactionFilter(accountId = cash.id)).map { it.id })
         assertEquals(listOf("t4"), filterMonthTransactions(txs, TransactionFilter(type = TransactionType.TRANSFER, accountId = cash.id)).map { it.id })
+    }
+
+    @Test
+    fun biometricLockGuard_andPendingRelockConditions() {
+        BiometricLockGuard.reset()
+        // Normal background stop while enabled, logged in, and unlocked -> relock pending
+        assertTrue(
+            shouldMarkPendingRelockOnStop(
+                biometricEnabled = true,
+                isLoggedIn = true,
+                isUnlocked = true,
+                isPromptInProgress = false,
+                wasSuppressed = false
+            )
+        )
+        // Must NOT relock when disabled, logged out, already locked, prompt active, or suppressed
+        assertTrue(!shouldMarkPendingRelockOnStop(false, true, true, false, false))
+        assertTrue(!shouldMarkPendingRelockOnStop(true, false, true, false, false))
+        assertTrue(!shouldMarkPendingRelockOnStop(true, true, false, false, false))
+        assertTrue(!shouldMarkPendingRelockOnStop(true, true, true, true, false))
+        assertTrue(!shouldMarkPendingRelockOnStop(true, true, true, false, true))
+
+        // Suppress flag is consumed exactly once
+        BiometricLockGuard.suppressNextRelock()
+        assertTrue(BiometricLockGuard.consumeSuppressOnStop())
+        assertTrue(!BiometricLockGuard.consumeSuppressOnStop())
     }
 
     private class FakeAccountRepository(val accounts: MutableList<Account>) : AccountRepository {

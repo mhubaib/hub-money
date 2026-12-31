@@ -4,12 +4,13 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
+import androidx.fragment.app.FragmentActivity
+import com.hubmoney.app.core.security.AndroidBiometricHost
 import com.hubmoney.app.data.repository.AndroidReminderHelper
 import com.mmk.kmpauth.google.GoogleAuthCredentials
 import com.mmk.kmpauth.google.GoogleAuthProvider
@@ -19,7 +20,7 @@ import com.mmk.kmpnotifier.push.firebase.FirebasePush
 import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.dialogs.init
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val requestNotificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -31,6 +32,7 @@ class MainActivity : ComponentActivity() {
 
         AndroidReminderHelper.appContext = applicationContext
         AndroidReminderHelper.ensureChannel(applicationContext)
+        AndroidBiometricHost.setActivity(this)
         FileKit.init(this)
 
         if (BuildConfig.FIREBASE_CONFIGURED) {
@@ -76,5 +78,10 @@ class MainActivity : ComponentActivity() {
                 requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+    }
+
+    override fun onDestroy() {
+        AndroidBiometricHost.clearActivity(this)
+        super.onDestroy()
     }
 }

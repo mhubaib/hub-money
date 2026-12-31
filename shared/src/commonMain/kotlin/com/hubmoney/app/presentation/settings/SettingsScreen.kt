@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
@@ -45,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +56,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hubmoney.app.core.security.BiometricAuthResult
+import com.hubmoney.app.core.security.BiometricAvailability
+import com.hubmoney.app.core.security.authenticateWithBiometric
+import com.hubmoney.app.core.security.checkBiometricAvailability
 import com.hubmoney.app.core.theme.HubMoneyTheme
 import com.hubmoney.app.core.theme.HubMoneyTokens
 import com.hubmoney.app.core.theme.ThemeMode
@@ -68,6 +74,7 @@ import com.hubmoney.app.core.ui.TintedIconBadge
 import com.hubmoney.app.core.ui.hubMoneyTopBarColors
 import com.hubmoney.app.core.util.DateTimeFormatter
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,6 +83,8 @@ fun SettingsScreen(
     messages: SharedFlow<String>,
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
+    biometricLockEnabled: Boolean = false,
+    onBiometricLockChanged: (Boolean) -> Unit = {},
     onOpenCategories: () -> Unit,
     onOpenExportImport: () -> Unit,
     onOpenDeleteData: () -> Unit,
@@ -86,8 +95,10 @@ fun SettingsScreen(
 ) {
     val semantic = HubMoneyTheme.semantic
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
     var showLogoutDialog by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
+    val biometricAvailability = remember(biometricLockEnabled) { checkBiometricAvailability() }
 
     LaunchedEffect(messages) {
         messages.collect { snackbarHostState.showSnackbar(it) }
@@ -204,6 +215,112 @@ fun SettingsScreen(
                             selected = themeMode,
                             labelProvider = { it.label },
                             onSelect = onThemeModeChange
+                        )
+                    }
+                }
+            }
+
+            // Keamanan
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                EyebrowSectionLabel(
+                    text = "Keamanan",
+                    modifier = Modifier.padding(start = 4.dp)
+                )
+                SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TintedIconBadge(
+                            icon = Icons.Rounded.Fingerprint,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Kunci Biometrik",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = when (biometricAvailability) {
+                                    BiometricAvailability.AVAILABLE ->
+                                        if (biometricLockEnabled) {
+                                            "Wajib verifikasi saat aplikasi dibuka"
+                                        } else {
+                                            "Amankan aplikasi dengan biometrik atau PIN"
+                                        }
+                                    BiometricAvailability.NOT_ENROLLED ->
+                                        "Daftarkan sidik jari atau kunci layar di HP"
+                                    BiometricAvailability.UNAVAILABLE ->
+                                        "Perangkat tidak mendukung kunci biometrik"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = biometricLockEnabled,
+                            onCheckedChange = { wantEnabled ->
+                                if (wantEnabled) {
+                                    when (checkBiometricAvailability()) {
+                                        BiometricAvailability.NOT_ENROLLED -> {
+                                            coroutineScope.launch {
+                                                snackbarHostState.showSnackbar("Daftarkan sidik jari atau kunci layar perangkat terlebih dahulu.")
+                                            }
+                                        }
+                                        BiometricAvailability.UNAVAILABLE -> {
+                                            coroutineScope.launch {
+                                                snackbarHostState.showSnackbar("Perangkat tidak mendukung autentikasi biometrik atau kunci layar.")
+                                            }
+                                        }
+                                        BiometricAvailability.AVAILABLE -> {
+                                            authenticateWithBiometric(
+                                                title = "Aktifkan Kunci Biometrik",
+                                                subtitle = "Verifikasi identitas untuk mengaktifkan kunci aplikasi"
+                                            ) { result ->
+                                                when (result) {
+                                                    is BiometricAuthResult.Success -> {
+                                                        onBiometricLockChanged(true)
+                                                        coroutineScope.launch {
+                                                            snackbarHostState.showSnackbar("Kunci biometrik diaktifkan.")
+                                                        }
+                                                    }
+                                                    is BiometricAuthResult.Cancelled -> Unit
+                                                    is BiometricAuthResult.Error -> {
+                                                        coroutineScope.launch {
+                                                            snackbarHostState.showSnackbar(result.message)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    authenticateWithBiometric(
+                                        title = "Nonaktifkan Kunci Biometrik",
+                                        subtitle = "Verifikasi identitas untuk mematikan kunci aplikasi"
+                                    ) { result ->
+                                        when (result) {
+                                            is BiometricAuthResult.Success -> {
+                                                onBiometricLockChanged(false)
+                                                coroutineScope.launch {
+                                                    snackbarHostState.showSnackbar("Kunci biometrik dinonaktifkan.")
+                                                }
+                                            }
+                                            is BiometricAuthResult.Cancelled -> Unit
+                                            is BiometricAuthResult.Error -> {
+                                                coroutineScope.launch {
+                                                    snackbarHostState.showSnackbar(result.message)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         )
                     }
                 }
@@ -371,7 +488,7 @@ fun SettingsScreen(
             }
 
             Text(
-                text = "Hub Money • Versi 1.0.0",
+                text = "Hub Money • Versi 1.2.0",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier

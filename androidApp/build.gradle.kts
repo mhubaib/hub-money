@@ -33,6 +33,7 @@ dependencies {
     implementation(project(":shared"))
 
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.biometric)
     implementation(libs.filekit.dialogs.compose)
     implementation(libs.kmpauth.core)
     implementation(libs.kmpauth.google)
@@ -54,8 +55,8 @@ android {
         applicationId = "com.hubmoney.app"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         buildConfigField("boolean", "FIREBASE_CONFIGURED", hasGoogleServicesJson.toString())
     }
     signingConfigs {

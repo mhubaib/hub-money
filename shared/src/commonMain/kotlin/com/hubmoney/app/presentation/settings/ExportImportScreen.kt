@@ -49,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.hubmoney.app.core.security.BiometricLockGuard
 import com.hubmoney.app.core.theme.HubMoneyTheme
 import com.hubmoney.app.core.theme.HubMoneyTokens
 import com.hubmoney.app.core.theme.tabular
@@ -212,6 +213,7 @@ fun ExportImportScreen(
                             onClick = {
                                 onPrepareJsonExport { baseName, content ->
                                     pendingSaveContent = content
+                                    BiometricLockGuard.suppressNextRelock()
                                     fileSaverLauncher.launch(
                                         suggestedName = baseName,
                                         defaultExtension = "json"
@@ -256,6 +258,7 @@ fun ExportImportScreen(
                             onClick = {
                                 onPrepareCsvExport { baseName, content ->
                                     pendingSaveContent = content
+                                    BiometricLockGuard.suppressNextRelock()
                                     fileSaverLauncher.launch(
                                         suggestedName = baseName,
                                         defaultExtension = "csv"
@@ -302,7 +305,10 @@ fun ExportImportScreen(
                         }
                         Button(
                             enabled = !uiState.isBusy,
-                            onClick = { jsonPickerLauncher.launch() },
+                            onClick = {
+                                BiometricLockGuard.suppressNextRelock()
+                                jsonPickerLauncher.launch()
+                            },
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth().height(46.dp)
                         ) {
@@ -338,7 +344,10 @@ fun ExportImportScreen(
                         }
                         OutlinedButton(
                             enabled = !uiState.isBusy,
-                            onClick = { csvPickerLauncher.launch() },
+                            onClick = {
+                                BiometricLockGuard.suppressNextRelock()
+                                csvPickerLauncher.launch()
+                            },
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(HubMoneyTokens.HairlineWidth, MaterialTheme.colorScheme.outline),
                             modifier = Modifier.fillMaxWidth().height(46.dp)
