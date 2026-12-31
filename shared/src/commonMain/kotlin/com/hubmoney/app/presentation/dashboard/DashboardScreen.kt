@@ -109,7 +109,7 @@ fun DashboardScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
+                        .padding(horizontal = 16.dp, vertical = 16.dp)
                 ) {
                     Column(modifier = Modifier.padding(20.dp)) {
                         Text(
