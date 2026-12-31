@@ -1,0 +1,13 @@
+# Salin file ini menjadi `signing.properties` (otomatis di-ignore oleh .gitignore)
+# lalu isi dengan kredensial release keystore Anda.
+#
+# Contoh membuat release keystore:
+#   keytool -genkeypair -v -keystore release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias hubmoney
+#
+# Contoh melihat SHA-1 & SHA-256 untuk Firebase Console (Google Sign-In):
+#   keytool -list -v -keystore release.jks -alias hubmoney
+
+storeFile=release.jks
+storePassword=GANTI_PASSWORD_KEYSTORE
+keyAlias=hubmoney
+keyPassword=GANTI_PASSWORD_KEY
