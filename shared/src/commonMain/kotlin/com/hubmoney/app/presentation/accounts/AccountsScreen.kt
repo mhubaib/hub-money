@@ -121,6 +121,14 @@ fun AccountsScreen(
     val activeCount = uiState.accounts.count { it.isActive }
     val inactiveCount = uiState.accounts.count { !it.isActive }
 
+    val groupedAccounts = remember(displayedAccounts) {
+        AccountType.entries
+            .mapNotNull { type ->
+                val list = displayedAccounts.filter { it.type == type }
+                if (list.isEmpty()) null else type to list
+            }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -215,10 +223,16 @@ fun AccountsScreen(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             EyebrowSectionLabel("Total Saldo Aktif")
+                            val totalColor = if (uiState.totalActiveBalanceMinor < 0L) {
+                                HubMoneyTheme.semantic.expense
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            }
                             MoneyDisplayText(
                                 amountMinor = uiState.totalActiveBalanceMinor,
                                 style = MaterialTheme.typography.headlineLarge,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = totalColor,
+                                prefixColor = totalColor.copy(alpha = 0.72f)
                             )
                         }
                         Column(
@@ -259,23 +273,63 @@ fun AccountsScreen(
                     }
                 }
             } else {
-                item {
-                    EyebrowSectionLabel(
-                        text = if (uiState.showInactive) "Semua Akun (${displayedAccounts.size})" else "Akun Aktif (${displayedAccounts.size})",
-                        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
-                    )
-                }
+                groupedAccounts.forEach { (accountType, accountsInGroup) ->
+                    val groupTotalMinor = accountsInGroup.sumOf { it.currentBalanceMinor }
+                    item(key = "group_${accountType.name}") {
+                        val groupTotalColor = if (groupTotalMinor < 0L) {
+                            HubMoneyTheme.semantic.expense
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    EyebrowSectionLabel(accountType.label)
+                                    StatusPill(
+                                        text = "${accountsInGroup.size} akun",
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                MoneyDisplayText(
+                                    amountMinor = groupTotalMinor,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = groupTotalColor,
+                                    prefixColor = groupTotalColor.copy(alpha = 0.75f)
+                                )
+                            }
 
-                items(displayedAccounts, key = { it.id }) { account ->
-                    AccountItemCard(
-                        account = account,
-                        onEdit = {
-                            editingAccount = account
-                            showFormDialog = true
-                        },
-                        onToggleActive = { onToggleAccountActive(account) },
-                        onDelete = { deletingAccount = account }
-                    )
+                            SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
+                                accountsInGroup.forEachIndexed { idx, account ->
+                                    AccountItemRow(
+                                        account = account,
+                                        onEdit = {
+                                            editingAccount = account
+                                            showFormDialog = true
+                                        },
+                                        onToggleActive = { onToggleAccountActive(account) },
+                                        onDelete = { deletingAccount = account }
+                                    )
+                                    if (idx < accountsInGroup.lastIndex) {
+                                        HorizontalDivider(
+                                            thickness = HubMoneyTokens.HairlineWidth,
+                                            color = HubMoneyTheme.semantic.borderSubtle,
+                                            modifier = Modifier.padding(start = 68.dp, end = 16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -316,124 +370,124 @@ fun AccountsScreen(
 }
 
 @Composable
-private fun AccountItemCard(
+private fun AccountItemRow(
     account: Account,
     onEdit: () -> Unit,
     onToggleActive: () -> Unit,
     onDelete: () -> Unit
 ) {
     val alpha = if (account.isActive) 1f else 0.55f
+    val amountColor = if (account.currentBalanceMinor < 0L) {
+        HubMoneyTheme.semantic.expense.copy(alpha = alpha)
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
+    }
     var menuExpanded by remember { mutableStateOf(false) }
 
-    SurfaceSectionCard(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(HubMoneyTokens.CardRadius))
             .clickable(onClick = onEdit)
+            .padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
-        ) {
-            CategoryBadgeIcon(
-                iconKey = account.iconKey,
-                colorHex = account.colorHex,
-                sizeDp = 42,
-                alpha = alpha
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = account.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (!account.isActive) {
-                        StatusPill(
-                            text = "Nonaktif",
-                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Spacer(Modifier.height(1.dp))
+        CategoryBadgeIcon(
+            iconKey = account.iconKey,
+            colorHex = account.colorHex,
+            sizeDp = 42,
+            alpha = alpha
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Text(
-                    text = account.type.label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)
+                    text = account.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!account.isActive) {
+                    StatusPill(
+                        text = "Nonaktif",
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = account.type.label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        MoneyDisplayText(
+            amountMinor = account.currentBalanceMinor,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = amountColor,
+            prefixColor = amountColor.copy(alpha = 0.72f)
+        )
+        Box {
+            IconButton(onClick = { menuExpanded = true }) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Menu akun ${account.name}",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            MoneyDisplayText(
-                amountMinor = account.currentBalanceMinor,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha)
-            )
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Menu akun ${account.name}",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false }
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Edit Akun") },
-                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                        onClick = {
-                            menuExpanded = false
-                            onEdit()
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(if (account.isActive) "Nonaktifkan" else "Aktifkan") },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = if (account.isActive) Icons.Rounded.ToggleOff else Icons.Rounded.ToggleOn,
-                                contentDescription = null
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onToggleActive()
-                        }
-                    )
-                    HorizontalDivider(
-                        thickness = HubMoneyTokens.HairlineWidth,
-                        color = HubMoneyTheme.semantic.borderSubtle
-                    )
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = "Hapus Akun",
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Rounded.DeleteOutline,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onDelete()
-                        }
-                    )
-                }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Edit Akun") },
+                    leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                    onClick = {
+                        menuExpanded = false
+                        onEdit()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(if (account.isActive) "Nonaktifkan" else "Aktifkan") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (account.isActive) Icons.Rounded.ToggleOff else Icons.Rounded.ToggleOn,
+                            contentDescription = null
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onToggleActive()
+                    }
+                )
+                HorizontalDivider(
+                    thickness = HubMoneyTokens.HairlineWidth,
+                    color = HubMoneyTheme.semantic.borderSubtle
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Hapus Akun",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onDelete()
+                    }
+                )
             }
         }
     }

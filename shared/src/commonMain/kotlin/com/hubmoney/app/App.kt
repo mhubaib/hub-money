@@ -57,6 +57,7 @@ import com.hubmoney.app.presentation.categories.CategoriesScreen
 import com.hubmoney.app.presentation.categories.CategoriesViewModel
 import com.hubmoney.app.presentation.dashboard.DashboardScreen
 import com.hubmoney.app.presentation.dashboard.DashboardViewModel
+import com.hubmoney.app.presentation.settings.DeleteDataScreen
 import com.hubmoney.app.presentation.settings.ExportImportScreen
 import com.hubmoney.app.presentation.settings.SettingsScreen
 import com.hubmoney.app.presentation.settings.SettingsViewModel
@@ -374,11 +375,23 @@ private fun MainShell(
                             }
                         },
                         onOpenExportImport = { navController.navigate(Route.ExportImport) },
+                        onOpenDeleteData = { navController.navigate(Route.DeleteData) },
                         onRecalculateBalances = settingsViewModel::recalculateAllBalances,
                         onSyncFcmToken = settingsViewModel::syncFcmToken,
                         onUpdateDailyReminder = settingsViewModel::updateDailyReminder,
-                        onClearAllTransactions = settingsViewModel::clearAllTransactions,
                         onSignOut = authViewModel::signOut
+                    )
+                }
+
+                composable<Route.DeleteData> {
+                    val state by settingsViewModel.uiState.collectAsState()
+                    DeleteDataScreen(
+                        uiState = state,
+                        messages = settingsViewModel.messages,
+                        onBack = { navController.popBackStack() },
+                        onOpenExportImport = { navController.navigate(Route.ExportImport) },
+                        onClearAllTransactions = settingsViewModel::clearAllTransactions,
+                        onClearAllData = settingsViewModel::clearAllData
                     )
                 }
 

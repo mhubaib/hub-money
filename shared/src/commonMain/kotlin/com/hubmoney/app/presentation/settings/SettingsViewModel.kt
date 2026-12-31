@@ -14,6 +14,7 @@ import com.hubmoney.app.domain.model.NotificationPreferences
 import com.hubmoney.app.domain.model.UserProfile
 import com.hubmoney.app.domain.repository.AuthRepository
 import com.hubmoney.app.domain.repository.NotificationRepository
+import com.hubmoney.app.domain.usecase.ClearAllDataUseCase
 import com.hubmoney.app.domain.usecase.ClearAllTransactionsUseCase
 import com.hubmoney.app.domain.usecase.ExecuteBackupImportUseCase
 import com.hubmoney.app.domain.usecase.ExportBackupJsonUseCase
@@ -48,7 +49,8 @@ class SettingsViewModel(
     private val previewCsvImport: PreviewCsvImportUseCase,
     private val executeBackupImport: ExecuteBackupImportUseCase,
     private val recalculateBalances: RecalculateAccountBalancesUseCase,
-    private val clearAllTransactionsUseCase: ClearAllTransactionsUseCase
+    private val clearAllTransactionsUseCase: ClearAllTransactionsUseCase,
+    private val clearAllDataUseCase: ClearAllDataUseCase
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -190,6 +192,23 @@ class SettingsViewModel(
                     _messages.emit(
                         if (count > 0) "$count transaksi dihapus. Saldo akun direset ke saldo awal."
                         else "Tidak ada transaksi untuk dihapus. Saldo akun telah disinkronkan."
+                    )
+                }
+                is AppResult.Error -> _messages.emit(res.message)
+            }
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+
+    fun clearAllData() {
+        val uid = _uiState.value.user?.uid ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, lastImportResult = null) }
+            when (val res = clearAllDataUseCase(uid)) {
+                is AppResult.Success -> {
+                    val r = res.data
+                    _messages.emit(
+                        "Semua data dihapus (${r.deletedAccounts} akun, ${r.deletedCategories} kategori, ${r.deletedTransactions} transaksi)."
                     )
                 }
                 is AppResult.Error -> _messages.emit(res.message)

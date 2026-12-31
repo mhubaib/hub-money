@@ -35,4 +35,7 @@ sealed interface Route {
 
     @Serializable
     data object ExportImport : Route
+
+    @Serializable
+    data object DeleteData : Route
 }

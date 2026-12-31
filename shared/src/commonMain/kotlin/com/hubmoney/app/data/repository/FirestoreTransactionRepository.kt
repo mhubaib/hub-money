@@ -8,6 +8,7 @@ import com.hubmoney.app.data.dto.toDomain
 import com.hubmoney.app.data.dto.toDto
 import com.hubmoney.app.domain.model.Account
 import com.hubmoney.app.domain.model.Category
+import com.hubmoney.app.domain.model.DeleteAllDataResult
 import com.hubmoney.app.domain.model.ImportMode
 import com.hubmoney.app.domain.model.Subcategory
 import com.hubmoney.app.domain.model.Transaction
@@ -139,9 +140,10 @@ class FirestoreTransactionRepository : TransactionRepository {
         subcategories: List<Subcategory>,
         transactions: List<Transaction>
     ): AppResult<Unit> = runAppCatching("Gagal mengimpor data ke Firestore.") {
-        val ops = mutableListOf<BatchOp>()
-
+        // Saat REPLACE, jalankan seluruh batch DELETE sampai selesai terlebih dahulu
+        // agar tidak ada risiko tabrakan ID atau state parsial dengan dokumen baru.
         if (mode == ImportMode.REPLACE) {
+            val deleteOps = mutableListOf<BatchOp.Delete>()
             listOf(
                 transactionsCollection(uid),
                 subcategoriesCollection(uid),
@@ -149,24 +151,65 @@ class FirestoreTransactionRepository : TransactionRepository {
                 accountsCollection(uid)
             ).forEach { col ->
                 col.get().documents.forEach { doc ->
-                    ops += BatchOp.Delete(col.document(doc.id))
+                    deleteOps += BatchOp.Delete(col.document(doc.id))
                 }
             }
+            commitBatchOps(deleteOps)
         }
 
+        val setOps = mutableListOf<BatchOp.SetData>()
         accounts.forEach { account ->
-            ops += BatchOp.SetData(accountsCollection(uid).document(account.id), account.toDto())
+            setOps += BatchOp.SetData(accountsCollection(uid).document(account.id), account.toDto())
         }
         categories.forEach { category ->
-            ops += BatchOp.SetData(categoriesCollection(uid).document(category.id), category.toDto())
+            setOps += BatchOp.SetData(categoriesCollection(uid).document(category.id), category.toDto())
         }
         subcategories.forEach { sub ->
-            ops += BatchOp.SetData(subcategoriesCollection(uid).document(sub.id), sub.toDto())
+            setOps += BatchOp.SetData(subcategoriesCollection(uid).document(sub.id), sub.toDto())
         }
         transactions.forEach { tx ->
-            ops += BatchOp.SetData(transactionsCollection(uid).document(tx.id), tx.toDto())
+            setOps += BatchOp.SetData(transactionsCollection(uid).document(tx.id), tx.toDto())
+        }
+        commitBatchOps(setOps)
+    }
+
+    override suspend fun deleteAllTransactions(uid: String): AppResult<Int> =
+        runAppCatching("Gagal menghapus seluruh transaksi.") {
+            val col = transactionsCollection(uid)
+            val docs = col.get().documents
+            commitBatchOps(docs.map { BatchOp.Delete(col.document(it.id)) })
+            docs.size
         }
 
+    override suspend fun deleteAllUserData(uid: String): AppResult<DeleteAllDataResult> =
+        runAppCatching("Gagal menghapus seluruh data.") {
+            val txCol = transactionsCollection(uid)
+            val subCol = subcategoriesCollection(uid)
+            val catCol = categoriesCollection(uid)
+            val accCol = accountsCollection(uid)
+
+            val txDocs = txCol.get().documents
+            val subDocs = subCol.get().documents
+            val catDocs = catCol.get().documents
+            val accDocs = accCol.get().documents
+
+            val deleteOps = buildList {
+                txDocs.forEach { add(BatchOp.Delete(txCol.document(it.id))) }
+                subDocs.forEach { add(BatchOp.Delete(subCol.document(it.id))) }
+                catDocs.forEach { add(BatchOp.Delete(catCol.document(it.id))) }
+                accDocs.forEach { add(BatchOp.Delete(accCol.document(it.id))) }
+            }
+            commitBatchOps(deleteOps)
+
+            DeleteAllDataResult(
+                deletedAccounts = accDocs.size,
+                deletedCategories = catDocs.size,
+                deletedSubcategories = subDocs.size,
+                deletedTransactions = txDocs.size
+            )
+        }
+
+    private suspend fun commitBatchOps(ops: List<BatchOp>) {
         ops.chunked(BATCH_CHUNK_SIZE).forEach { chunk ->
             val batch = firestore.batch()
             chunk.forEach { op ->
@@ -178,20 +221,6 @@ class FirestoreTransactionRepository : TransactionRepository {
             batch.commit()
         }
     }
-
-    override suspend fun deleteAllTransactions(uid: String): AppResult<Int> =
-        runAppCatching("Gagal menghapus seluruh transaksi.") {
-            val col = transactionsCollection(uid)
-            val docs = col.get().documents
-            docs.chunked(BATCH_CHUNK_SIZE).forEach { chunk ->
-                val batch = firestore.batch()
-                chunk.forEach { doc ->
-                    batch.delete(col.document(doc.id))
-                }
-                batch.commit()
-            }
-            docs.size
-        }
 
     private sealed interface BatchOp {
         data class Delete(val ref: DocumentReference) : BatchOp

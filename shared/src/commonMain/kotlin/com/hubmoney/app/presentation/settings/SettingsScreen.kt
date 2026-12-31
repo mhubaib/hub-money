@@ -26,14 +26,11 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -81,16 +78,15 @@ fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     onOpenCategories: () -> Unit,
     onOpenExportImport: () -> Unit,
+    onOpenDeleteData: () -> Unit,
     onRecalculateBalances: () -> Unit,
     onSyncFcmToken: () -> Unit,
     onUpdateDailyReminder: (enabled: Boolean, hour: Int, minute: Int) -> Unit,
-    onClearAllTransactions: () -> Unit,
     onSignOut: () -> Unit
 ) {
     val semantic = HubMoneyTheme.semantic
     val snackbarHostState = remember { SnackbarHostState() }
     var showLogoutDialog by remember { mutableStateOf(false) }
-    var showClearTxDialog by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(messages) {
@@ -351,11 +347,11 @@ fun SettingsScreen(
                     SettingsMenuRow(
                         icon = Icons.Rounded.DeleteSweep,
                         iconTint = MaterialTheme.colorScheme.error,
-                        title = "Hapus Semua Transaksi",
-                        subtitle = "Akun & kategori tetap aman, saldo direset ke awal",
+                        title = "Hapus Data",
+                        subtitle = "Hapus transaksi saja atau reset seluruh data",
                         titleColor = MaterialTheme.colorScheme.error,
-                        showChevron = false,
-                        onClick = { showClearTxDialog = true }
+                        showChevron = true,
+                        onClick = onOpenDeleteData
                     )
                     HorizontalDivider(
                         thickness = HubMoneyTokens.HairlineWidth,
@@ -407,17 +403,6 @@ fun SettingsScreen(
         )
     }
 
-    if (showClearTxDialog) {
-        ClearTransactionsConfirmDialog(
-            isBusy = uiState.isBusy,
-            onConfirm = {
-                showClearTxDialog = false
-                onClearAllTransactions()
-            },
-            onDismiss = { showClearTxDialog = false }
-        )
-    }
-
     if (showLogoutDialog) {
         ConfirmDialog(
             title = "Keluar dari Hub Money?",
@@ -431,59 +416,6 @@ fun SettingsScreen(
             onDismiss = { showLogoutDialog = false }
         )
     }
-}
-
-@Composable
-private fun ClearTransactionsConfirmDialog(
-    isBusy: Boolean,
-    onConfirm: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    var confirmationText by remember { mutableStateOf("") }
-    val isConfirmed = confirmationText.trim() == "HAPUS"
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Hapus Semua Transaksi?") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "Seluruh riwayat transaksi akan dihapus permanen dan saldo setiap akun akan direset ke saldo awal. Akun, kategori, dan subkategori tetap tersimpan.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "Ketik HAPUS untuk mengonfirmasi:",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                OutlinedTextField(
-                    value = confirmationText,
-                    onValueChange = { confirmationText = it },
-                    placeholder = { Text("HAPUS") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    isError = confirmationText.isNotEmpty() && !isConfirmed,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = isConfirmed && !isBusy,
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                onClick = onConfirm
-            ) {
-                Text("Hapus Semua")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal")
-            }
-        }
-    )
 }
 
 @Composable

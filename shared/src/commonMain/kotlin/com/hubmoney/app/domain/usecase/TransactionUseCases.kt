@@ -265,3 +265,10 @@ class ClearAllTransactionsUseCase(
         return AppResult.Success(deletedCount)
     }
 }
+
+class ClearAllDataUseCase(
+    private val transactionRepository: TransactionRepository
+) {
+    suspend operator fun invoke(uid: String): AppResult<com.hubmoney.app.domain.model.DeleteAllDataResult> =
+        transactionRepository.deleteAllUserData(uid)
+}

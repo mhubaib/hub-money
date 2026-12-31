@@ -465,13 +465,32 @@ private fun ImportPreviewDialog(
                     style = MaterialTheme.typography.labelLarge
                 )
                 SurfaceSectionCard(modifier = Modifier.fillMaxWidth()) {
-                    PreviewCountRow("Akun", preview.newAccountsCount, preview.skippedAccountsCount)
-                    HorizontalDivider(thickness = HubMoneyTokens.HairlineWidth, color = HubMoneyTheme.semantic.borderSubtle)
-                    PreviewCountRow("Kategori", preview.newCategoriesCount, preview.skippedCategoriesCount)
-                    HorizontalDivider(thickness = HubMoneyTokens.HairlineWidth, color = HubMoneyTheme.semantic.borderSubtle)
-                    PreviewCountRow("Subkategori", preview.newSubcategoriesCount, preview.skippedSubcategoriesCount)
-                    HorizontalDivider(thickness = HubMoneyTokens.HairlineWidth, color = HubMoneyTheme.semantic.borderSubtle)
-                    PreviewCountRow("Transaksi", preview.newTransactionsCount, preview.skippedTransactionsCount)
+                    if (selectedMode == ImportMode.MERGE) {
+                        PreviewCountRow("Akun", preview.newAccountsCount, preview.skippedAccountsCount)
+                        HorizontalDivider(thickness = HubMoneyTokens.HairlineWidth, color = HubMoneyTheme.semantic.borderSubtle)
+                        PreviewCountRow("Kategori", preview.newCategoriesCount, preview.skippedCategoriesCount)
+                        HorizontalDivider(thickness = HubMoneyTokens.HairlineWidth, color = HubMoneyTheme.semantic.borderSubtle)
+                        PreviewCountRow("Subkategori", preview.newSubcategoriesCount, preview.skippedSubcategoriesCount)
+                        HorizontalDivider(thickness = HubMoneyTokens.HairlineWidth, color = HubMoneyTheme.semantic.borderSubtle)
+                        PreviewCountRow("Transaksi", preview.newTransactionsCount, preview.skippedTransactionsCount)
+                    } else {
+                        val rp = preview.replacePayload
+                        PreviewReplaceCountRow("Akun", rp.accounts.size)
+                        HorizontalDivider(thickness = HubMoneyTokens.HairlineWidth, color = HubMoneyTheme.semantic.borderSubtle)
+                        PreviewReplaceCountRow("Kategori", rp.categories.size)
+                        HorizontalDivider(thickness = HubMoneyTokens.HairlineWidth, color = HubMoneyTheme.semantic.borderSubtle)
+                        PreviewReplaceCountRow("Subkategori", rp.subcategories.size)
+                        HorizontalDivider(thickness = HubMoneyTokens.HairlineWidth, color = HubMoneyTheme.semantic.borderSubtle)
+                        PreviewReplaceCountRow("Transaksi", rp.transactions.size)
+                    }
+                }
+
+                if (selectedMode == ImportMode.REPLACE) {
+                    Text(
+                        text = "Peringatan: seluruh akun, kategori, subkategori, dan transaksi lama akan dihapus lalu diganti murni dengan daftar di atas.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
 
                 if (preview.warnings.isNotEmpty()) {
@@ -565,6 +584,24 @@ private fun PreviewCountRow(label: String, newCount: Int, skippedCount: Int) {
             text = if (skippedCount > 0) "$newCount baru • $skippedCount ada" else "$newCount baru",
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold).tabular(),
             color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun PreviewReplaceCountRow(label: String, totalCount: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+        Text(
+            text = "$totalCount mengganti data lama",
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold).tabular(),
+            color = MaterialTheme.colorScheme.error
         )
     }
 }

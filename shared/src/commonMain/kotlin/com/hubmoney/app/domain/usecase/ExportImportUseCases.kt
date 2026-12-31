@@ -152,16 +152,19 @@ class ExecuteBackupImportUseCase(
         preview: ImportPreview,
         mode: ImportMode
     ): AppResult<ImportResult> {
-        val payload = preview.payload
         val (accountsToWrite, catsToWrite, subsToWrite, txsToWrite, skipped) = when (mode) {
-            ImportMode.REPLACE -> ImportPlan(
-                payload.accounts,
-                payload.categories,
-                payload.subcategories,
-                payload.transactions,
-                0
-            )
+            ImportMode.REPLACE -> {
+                val replacePayload = preview.replacePayload
+                ImportPlan(
+                    replacePayload.accounts,
+                    replacePayload.categories,
+                    replacePayload.subcategories,
+                    replacePayload.transactions,
+                    0
+                )
+            }
             ImportMode.MERGE -> {
+                val payload = preview.payload
                 val existingAccIds = when (val res = accountRepository.getAccounts(uid)) {
                     is AppResult.Success -> res.data.map { it.id }.toSet()
                     is AppResult.Error -> return res
@@ -258,6 +261,7 @@ class PreviewCsvImportUseCase(
             is AppResult.Error -> return res
         }
 
+        // --- MERGE payload: mencocokkan nama akun/kategori/subkategori eksisting ---
         val accountsByName = existingAccounts.associateBy { it.name.trim().lowercase() }.toMutableMap()
         val categoriesByKey = existingCategories.associateBy {
             categoryKey(it.type, it.name)
@@ -266,9 +270,12 @@ class PreviewCsvImportUseCase(
             subcategoryKey(it.categoryId, it.name)
         }.toMutableMap()
 
-        val allAccounts = existingAccounts.toMutableList()
-        val allCategories = existingCategories.toMutableList()
-        val allSubcategories = existingSubcategories.toMutableList()
+        val mergeAccounts = existingAccounts.toMutableList()
+        val mergeCategories = existingCategories.toMutableList()
+        val mergeSubcategories = existingSubcategories.toMutableList()
+        val referencedExistingAccIds = mutableSetOf<String>()
+        val referencedExistingCatIds = mutableSetOf<String>()
+        val referencedExistingSubIds = mutableSetOf<String>()
 
         val existingTxIdByFingerprint = existingTransactions.associateBy({ txFingerprint(it) }, { it.id })
         val seenNewFingerprints = mutableSetOf<String>()
@@ -279,11 +286,25 @@ class PreviewCsvImportUseCase(
         var newTransactionsCount = 0
         var skippedTransactionsCount = 0
 
-        val payloadTransactions = mutableListOf<Transaction>()
+        val mergeTransactions = mutableListOf<Transaction>()
 
-        fun getOrCreateAccount(rawName: String): Account {
+        // --- REPLACE payload: 100% murni dari baris CSV dengan ID baru & saldo awal 0 ---
+        val replaceAccountsByName = mutableMapOf<String, Account>()
+        val replaceCategoriesByKey = mutableMapOf<String, Category>()
+        val replaceSubcategoriesByKey = mutableMapOf<String, Subcategory>()
+        val replaceAccounts = mutableListOf<Account>()
+        val replaceCategories = mutableListOf<Category>()
+        val replaceSubcategories = mutableListOf<Subcategory>()
+        val replaceTransactions = mutableListOf<Transaction>()
+
+        fun getOrCreateMergeAccount(rawName: String): Account {
             val key = rawName.trim().lowercase()
-            accountsByName[key]?.let { return it }
+            accountsByName[key]?.let { existing ->
+                if (existingAccounts.any { it.id == existing.id }) {
+                    referencedExistingAccIds += existing.id
+                }
+                return existing
+            }
             val created = Account(
                 id = generateId(),
                 name = rawName.trim(),
@@ -293,19 +314,24 @@ class PreviewCsvImportUseCase(
                 iconKey = "wallet",
                 colorHex = "#546E7A",
                 isActive = true,
-                sortOrder = allAccounts.size,
+                sortOrder = mergeAccounts.size,
                 createdAtEpochMs = nowEpochMs,
                 updatedAtEpochMs = nowEpochMs
             )
             accountsByName[key] = created
-            allAccounts += created
+            mergeAccounts += created
             newAccountsCount++
             return created
         }
 
-        fun getOrCreateCategory(type: CategoryType, rawName: String): Category {
+        fun getOrCreateMergeCategory(type: CategoryType, rawName: String): Category {
             val key = categoryKey(type, rawName)
-            categoriesByKey[key]?.let { return it }
+            categoriesByKey[key]?.let { existing ->
+                if (existingCategories.any { it.id == existing.id }) {
+                    referencedExistingCatIds += existing.id
+                }
+                return existing
+            }
             val created = Category(
                 id = generateId(),
                 name = rawName.trim(),
@@ -313,43 +339,105 @@ class PreviewCsvImportUseCase(
                 iconKey = "category",
                 colorHex = if (type == CategoryType.INCOME) "#059669" else "#546E7A",
                 isActive = true,
-                sortOrder = allCategories.size,
+                sortOrder = mergeCategories.size,
                 createdAtEpochMs = nowEpochMs,
                 updatedAtEpochMs = nowEpochMs
             )
             categoriesByKey[key] = created
-            allCategories += created
+            mergeCategories += created
             newCategoriesCount++
             return created
         }
 
-        fun getOrCreateSubcategory(categoryId: String, rawName: String): Subcategory {
+        fun getOrCreateMergeSubcategory(categoryId: String, rawName: String): Subcategory {
             val key = subcategoryKey(categoryId, rawName)
-            subcategoriesByKey[key]?.let { return it }
+            subcategoriesByKey[key]?.let { existing ->
+                if (existingSubcategories.any { it.id == existing.id }) {
+                    referencedExistingSubIds += existing.id
+                }
+                return existing
+            }
             val created = Subcategory(
                 id = generateId(),
                 categoryId = categoryId,
                 name = rawName.trim(),
                 isActive = true,
-                sortOrder = allSubcategories.size,
+                sortOrder = mergeSubcategories.size,
                 createdAtEpochMs = nowEpochMs,
                 updatedAtEpochMs = nowEpochMs
             )
             subcategoriesByKey[key] = created
-            allSubcategories += created
+            mergeSubcategories += created
             newSubcategoriesCount++
             return created
         }
 
+        fun getOrCreateReplaceAccount(rawName: String): Account {
+            val key = rawName.trim().lowercase()
+            replaceAccountsByName[key]?.let { return it }
+            val created = Account(
+                id = generateId(),
+                name = rawName.trim(),
+                type = AccountType.OTHER,
+                initialBalanceMinor = 0L,
+                currentBalanceMinor = 0L,
+                iconKey = "wallet",
+                colorHex = "#546E7A",
+                isActive = true,
+                sortOrder = replaceAccounts.size,
+                createdAtEpochMs = nowEpochMs,
+                updatedAtEpochMs = nowEpochMs
+            )
+            replaceAccountsByName[key] = created
+            replaceAccounts += created
+            return created
+        }
+
+        fun getOrCreateReplaceCategory(type: CategoryType, rawName: String): Category {
+            val key = categoryKey(type, rawName)
+            replaceCategoriesByKey[key]?.let { return it }
+            val created = Category(
+                id = generateId(),
+                name = rawName.trim(),
+                type = type,
+                iconKey = "category",
+                colorHex = if (type == CategoryType.INCOME) "#059669" else "#546E7A",
+                isActive = true,
+                sortOrder = replaceCategories.size,
+                createdAtEpochMs = nowEpochMs,
+                updatedAtEpochMs = nowEpochMs
+            )
+            replaceCategoriesByKey[key] = created
+            replaceCategories += created
+            return created
+        }
+
+        fun getOrCreateReplaceSubcategory(categoryId: String, rawName: String): Subcategory {
+            val key = subcategoryKey(categoryId, rawName)
+            replaceSubcategoriesByKey[key]?.let { return it }
+            val created = Subcategory(
+                id = generateId(),
+                categoryId = categoryId,
+                name = rawName.trim(),
+                isActive = true,
+                sortOrder = replaceSubcategories.size,
+                createdAtEpochMs = nowEpochMs,
+                updatedAtEpochMs = nowEpochMs
+            )
+            replaceSubcategoriesByKey[key] = created
+            replaceSubcategories += created
+            return created
+        }
+
         decoded.rows.forEach { row ->
-            val fromAcc = getOrCreateAccount(row.accountName)
-            val toAcc = row.toAccountName?.let { getOrCreateAccount(it) }
+            val fromAcc = getOrCreateMergeAccount(row.accountName)
+            val toAcc = row.toAccountName?.let { getOrCreateMergeAccount(it) }
             val cat = if (row.type != TransactionType.TRANSFER && !row.categoryName.isNullOrBlank()) {
                 val catType = if (row.type == TransactionType.INCOME) CategoryType.INCOME else CategoryType.EXPENSE
-                getOrCreateCategory(catType, row.categoryName)
+                getOrCreateMergeCategory(catType, row.categoryName)
             } else null
             val sub = if (cat != null && !row.subcategoryName.isNullOrBlank()) {
-                getOrCreateSubcategory(cat.id, row.subcategoryName)
+                getOrCreateMergeSubcategory(cat.id, row.subcategoryName)
             } else null
 
             val draftTx = Transaction(
@@ -370,13 +458,38 @@ class PreviewCsvImportUseCase(
             val matchingExistingId = existingTxIdByFingerprint[fingerprint]
             if (matchingExistingId != null) {
                 skippedTransactionsCount++
-                payloadTransactions += draftTx.copy(id = matchingExistingId)
+                mergeTransactions += draftTx.copy(id = matchingExistingId)
             } else if (seenNewFingerprints.add(fingerprint)) {
                 newTransactionsCount++
-                payloadTransactions += draftTx.copy(id = generateId())
+                mergeTransactions += draftTx.copy(id = generateId())
             } else {
                 skippedTransactionsCount++
             }
+
+            // Replace transaction selalu memakai ID & entitas murni dari CSV
+            val rFromAcc = getOrCreateReplaceAccount(row.accountName)
+            val rToAcc = row.toAccountName?.let { getOrCreateReplaceAccount(it) }
+            val rCat = if (row.type != TransactionType.TRANSFER && !row.categoryName.isNullOrBlank()) {
+                val catType = if (row.type == TransactionType.INCOME) CategoryType.INCOME else CategoryType.EXPENSE
+                getOrCreateReplaceCategory(catType, row.categoryName)
+            } else null
+            val rSub = if (rCat != null && !row.subcategoryName.isNullOrBlank()) {
+                getOrCreateReplaceSubcategory(rCat.id, row.subcategoryName)
+            } else null
+            replaceTransactions += Transaction(
+                id = generateId(),
+                type = row.type,
+                amountMinor = row.amountMinor,
+                feeMinor = row.feeMinor,
+                accountId = rFromAcc.id,
+                toAccountId = rToAcc?.id,
+                categoryId = rCat?.id,
+                subcategoryId = rSub?.id,
+                note = row.note,
+                occurredAtEpochMs = row.occurredAtEpochMs,
+                createdAtEpochMs = nowEpochMs,
+                updatedAtEpochMs = nowEpochMs
+            )
         }
 
         val warnings = decoded.warnings.toMutableList()
@@ -387,26 +500,38 @@ class PreviewCsvImportUseCase(
             warnings += "Item baru (akun/kategori/subkategori) yang belum ada akan dibuat otomatis."
         }
 
-        val payload = BackupPayload(
+        val mergePayload = BackupPayload(
             schemaVersion = CURRENT_SCHEMA_VERSION,
             appName = "Hub Money",
             currency = "IDR",
             exportedAtEpochMs = nowEpochMs,
-            accounts = allAccounts,
-            categories = allCategories,
-            subcategories = allSubcategories,
-            transactions = payloadTransactions
+            accounts = mergeAccounts,
+            categories = mergeCategories,
+            subcategories = mergeSubcategories,
+            transactions = mergeTransactions
+        )
+
+        val replacePayload = BackupPayload(
+            schemaVersion = CURRENT_SCHEMA_VERSION,
+            appName = "Hub Money",
+            currency = "IDR",
+            exportedAtEpochMs = nowEpochMs,
+            accounts = replaceAccounts,
+            categories = replaceCategories,
+            subcategories = replaceSubcategories,
+            transactions = replaceTransactions
         )
 
         return AppResult.Success(
             ImportPreview(
-                payload = payload,
+                payload = mergePayload,
+                replacePayload = replacePayload,
                 newAccountsCount = newAccountsCount,
-                skippedAccountsCount = existingAccounts.size,
+                skippedAccountsCount = referencedExistingAccIds.size,
                 newCategoriesCount = newCategoriesCount,
-                skippedCategoriesCount = existingCategories.size,
+                skippedCategoriesCount = referencedExistingCatIds.size,
                 newSubcategoriesCount = newSubcategoriesCount,
-                skippedSubcategoriesCount = existingSubcategories.size,
+                skippedSubcategoriesCount = referencedExistingSubIds.size,
                 newTransactionsCount = newTransactionsCount,
                 skippedTransactionsCount = skippedTransactionsCount,
                 warnings = warnings

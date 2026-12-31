@@ -3,6 +3,7 @@ package com.hubmoney.app.domain.repository
 import com.hubmoney.app.core.util.AppResult
 import com.hubmoney.app.domain.model.Account
 import com.hubmoney.app.domain.model.Category
+import com.hubmoney.app.domain.model.DeleteAllDataResult
 import com.hubmoney.app.domain.model.ImportMode
 import com.hubmoney.app.domain.model.NotificationPreferences
 import com.hubmoney.app.domain.model.Subcategory
@@ -69,6 +70,7 @@ interface TransactionRepository {
         transactions: List<Transaction>
     ): AppResult<Unit>
     suspend fun deleteAllTransactions(uid: String): AppResult<Int>
+    suspend fun deleteAllUserData(uid: String): AppResult<DeleteAllDataResult>
 }
 
 interface NotificationRepository {

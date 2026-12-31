@@ -13,6 +13,7 @@ import com.hubmoney.app.domain.repository.CategoryRepository
 import com.hubmoney.app.domain.repository.NotificationRepository
 import com.hubmoney.app.domain.repository.TransactionRepository
 import com.hubmoney.app.domain.usecase.CalculateMonthlySummaryUseCase
+import com.hubmoney.app.domain.usecase.ClearAllDataUseCase
 import com.hubmoney.app.domain.usecase.ClearAllTransactionsUseCase
 import com.hubmoney.app.domain.usecase.DeleteTransactionUseCase
 import com.hubmoney.app.domain.usecase.ExecuteBackupImportUseCase
@@ -54,6 +55,7 @@ val appModule = module {
     factory { PreviewCsvImportUseCase(get(), get(), get(), get()) }
     factory { ExecuteBackupImportUseCase(get(), get(), get(), get()) }
     factory { ClearAllTransactionsUseCase(get(), get()) }
+    factory { ClearAllDataUseCase(get()) }
 
     // ViewModels
     viewModelOf(::AuthViewModel)

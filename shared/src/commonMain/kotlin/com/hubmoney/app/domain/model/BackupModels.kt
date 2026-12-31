@@ -21,12 +21,13 @@ enum class ImportMode(val label: String, val description: String) {
     ),
     REPLACE(
         label = "Timpa Semua (Replace)",
-        description = "Hapus semua data saat ini lalu ganti dengan isi file backup."
+        description = "Hapus semua data saat ini lalu ganti dengan isi file import."
     )
 }
 
 data class ImportPreview(
     val payload: BackupPayload,
+    val replacePayload: BackupPayload = payload,
     val newAccountsCount: Int,
     val skippedAccountsCount: Int,
     val newCategoriesCount: Int,
@@ -45,4 +46,11 @@ data class ImportResult(
     val importedSubcategories: Int,
     val importedTransactions: Int,
     val skippedItems: Int
+)
+
+data class DeleteAllDataResult(
+    val deletedAccounts: Int,
+    val deletedCategories: Int,
+    val deletedSubcategories: Int,
+    val deletedTransactions: Int
 )

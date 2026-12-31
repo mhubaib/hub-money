@@ -9,6 +9,7 @@ import com.hubmoney.app.domain.model.AccountType
 import com.hubmoney.app.domain.model.BackupPayload
 import com.hubmoney.app.domain.model.Category
 import com.hubmoney.app.domain.model.CategoryType
+import com.hubmoney.app.domain.model.DeleteAllDataResult
 import com.hubmoney.app.domain.model.ImportMode
 import com.hubmoney.app.domain.model.Subcategory
 import com.hubmoney.app.domain.model.Transaction
@@ -19,6 +20,7 @@ import com.hubmoney.app.domain.repository.TransactionRepository
 import com.hubmoney.app.domain.usecase.BalanceCalculator
 import com.hubmoney.app.domain.usecase.CalculateMonthlySummaryUseCase
 import com.hubmoney.app.domain.usecase.CategoryFilterHelper
+import com.hubmoney.app.domain.usecase.ClearAllDataUseCase
 import com.hubmoney.app.domain.usecase.ClearAllTransactionsUseCase
 import com.hubmoney.app.domain.usecase.ExecuteBackupImportUseCase
 import com.hubmoney.app.domain.usecase.PreviewBackupImportUseCase
@@ -313,6 +315,62 @@ class HubMoneyDomainTest {
         assertEquals(1_000_000L, accRepo.accounts.first { it.id == bank.id }.currentBalanceMinor)
     }
 
+    @Test
+    fun csvImportReplace_completelyReplacesAccountsCategoriesSubcategoriesAndBalances() = runTest {
+        val tz = TimeZone.UTC
+        val accRepo = FakeAccountRepository(mutableListOf(cash.copy(initialBalanceMinor = 500_000L, currentBalanceMinor = 450_000L)))
+        val catRepo = FakeCategoryRepository(mutableListOf(inactiveFoodCat), mutableListOf(activeChildOfInactiveParent))
+        val txRepo = FakeTransactionRepository(accRepo, catRepo)
+        txRepo.txs += Transaction("tx_old", TransactionType.EXPENSE, 50_000L, accountId = cash.id, categoryId = inactiveFoodCat.id, occurredAtEpochMs = 1L)
+
+        val codec = CsvTransactionCodec()
+        val csv = """
+            Date,Time,Type,AmountIDR,FeeIDR,Account,ToAccount,Category,Subcategory,Note
+            2026-12-31,10:00,INCOME,200000,0,Dana,,Gaji,,Uang masuk
+            2026-12-31,11:00,EXPENSE,25000,0,Dana,,Food,Kopi,Kopi susu
+        """.trimIndent()
+
+        val previewUc = PreviewCsvImportUseCase(accRepo, catRepo, txRepo, codec)
+        val recalc = RecalculateAccountBalancesUseCase(accRepo, txRepo)
+        val executeUc = ExecuteBackupImportUseCase(accRepo, catRepo, txRepo, recalc)
+
+        val preview = (previewUc("u1", csv, timeZone = tz) as AppResult.Success).data
+        assertEquals(2, preview.replacePayload.transactions.size)
+        assertEquals(listOf("Dana"), preview.replacePayload.accounts.map { it.name })
+        assertEquals(0, preview.skippedAccountsCount) // Tunai tidak dipakai di CSV
+
+        val res = executeUc("u1", preview, ImportMode.REPLACE)
+        assertIs<AppResult.Success<*>>(res)
+        assertEquals(listOf("Dana"), accRepo.accounts.map { it.name })
+        assertEquals(0L, accRepo.accounts.first().initialBalanceMinor)
+        assertEquals(175_000L, accRepo.accounts.first().currentBalanceMinor)
+        assertEquals(setOf("Gaji", "Food"), catRepo.categories.map { it.name }.toSet())
+        assertEquals(listOf("Kopi"), catRepo.subcategories.map { it.name })
+        assertEquals(2, txRepo.txs.size)
+        assertTrue(txRepo.txs.none { it.id == "tx_old" })
+    }
+
+    @Test
+    fun clearAllData_deletesAllFinancialCollections() = runTest {
+        val accRepo = FakeAccountRepository(mutableListOf(cash, bank))
+        val catRepo = FakeCategoryRepository(mutableListOf(foodCat, salaryCat), mutableListOf(coffeeSub))
+        val txRepo = FakeTransactionRepository(accRepo, catRepo)
+        txRepo.txs += Transaction("t1", TransactionType.EXPENSE, 10_000L, accountId = cash.id, categoryId = foodCat.id, occurredAtEpochMs = 1L)
+
+        val clearAllUc = ClearAllDataUseCase(txRepo)
+        val res = clearAllUc("u1")
+        assertIs<AppResult.Success<*>>(res)
+        val deleted = (res as AppResult.Success).data
+        assertEquals(2, deleted.deletedAccounts)
+        assertEquals(2, deleted.deletedCategories)
+        assertEquals(1, deleted.deletedSubcategories)
+        assertEquals(1, deleted.deletedTransactions)
+        assertTrue(accRepo.accounts.isEmpty())
+        assertTrue(catRepo.categories.isEmpty())
+        assertTrue(catRepo.subcategories.isEmpty())
+        assertTrue(txRepo.txs.isEmpty())
+    }
+
     private class FakeAccountRepository(val accounts: MutableList<Account>) : AccountRepository {
         override fun observeAccounts(uid: String): Flow<List<Account>> = flowOf(accounts.toList())
         override suspend fun getAccounts(uid: String): AppResult<List<Account>> = AppResult.Success(accounts.toList())
@@ -347,7 +405,8 @@ class HubMoneyDomainTest {
     }
 
     private class FakeTransactionRepository(
-        private val accountRepo: FakeAccountRepository? = null
+        private val accountRepo: FakeAccountRepository? = null,
+        private val categoryRepo: FakeCategoryRepository? = null
     ) : TransactionRepository {
         val txs = mutableListOf<Transaction>()
         var lastDeltas: Map<String, Long> = emptyMap()
@@ -374,11 +433,23 @@ class HubMoneyDomainTest {
             if (mode == ImportMode.REPLACE) {
                 txs.clear()
                 accountRepo?.accounts?.clear()
+                categoryRepo?.categories?.clear()
+                categoryRepo?.subcategories?.clear()
             }
             accountRepo?.let { repo ->
                 accounts.forEach { acc ->
                     repo.accounts.removeAll { it.id == acc.id }
                     repo.accounts += acc
+                }
+            }
+            categoryRepo?.let { repo ->
+                categories.forEach { cat ->
+                    repo.categories.removeAll { it.id == cat.id }
+                    repo.categories += cat
+                }
+                subcategories.forEach { sub ->
+                    repo.subcategories.removeAll { it.id == sub.id }
+                    repo.subcategories += sub
                 }
             }
             txs.addAll(transactions)
@@ -388,6 +459,19 @@ class HubMoneyDomainTest {
             val count = txs.size
             txs.clear()
             return AppResult.Success(count)
+        }
+        override suspend fun deleteAllUserData(uid: String): AppResult<DeleteAllDataResult> {
+            val res = DeleteAllDataResult(
+                deletedAccounts = accountRepo?.accounts?.size ?: 0,
+                deletedCategories = categoryRepo?.categories?.size ?: 0,
+                deletedSubcategories = categoryRepo?.subcategories?.size ?: 0,
+                deletedTransactions = txs.size
+            )
+            txs.clear()
+            accountRepo?.accounts?.clear()
+            categoryRepo?.categories?.clear()
+            categoryRepo?.subcategories?.clear()
+            return AppResult.Success(res)
         }
     }
 }
