@@ -187,17 +187,23 @@ class FirestoreTransactionRepository : TransactionRepository {
             val subCol = subcategoriesCollection(uid)
             val catCol = categoriesCollection(uid)
             val accCol = accountsCollection(uid)
+            val budgetCol = userDoc(uid).collection("budgets")
+            val bookmarkCol = userDoc(uid).collection("bookmarks")
 
             val txDocs = txCol.get().documents
             val subDocs = subCol.get().documents
             val catDocs = catCol.get().documents
             val accDocs = accCol.get().documents
+            val budgetDocs = budgetCol.get().documents
+            val bookmarkDocs = bookmarkCol.get().documents
 
             val deleteOps = buildList {
                 txDocs.forEach { add(BatchOp.Delete(txCol.document(it.id))) }
                 subDocs.forEach { add(BatchOp.Delete(subCol.document(it.id))) }
                 catDocs.forEach { add(BatchOp.Delete(catCol.document(it.id))) }
                 accDocs.forEach { add(BatchOp.Delete(accCol.document(it.id))) }
+                budgetDocs.forEach { add(BatchOp.Delete(budgetCol.document(it.id))) }
+                bookmarkDocs.forEach { add(BatchOp.Delete(bookmarkCol.document(it.id))) }
             }
             commitBatchOps(deleteOps)
 
@@ -205,7 +211,9 @@ class FirestoreTransactionRepository : TransactionRepository {
                 deletedAccounts = accDocs.size,
                 deletedCategories = catDocs.size,
                 deletedSubcategories = subDocs.size,
-                deletedTransactions = txDocs.size
+                deletedTransactions = txDocs.size,
+                deletedBudgets = budgetDocs.size,
+                deletedBookmarks = bookmarkDocs.size
             )
         }
 

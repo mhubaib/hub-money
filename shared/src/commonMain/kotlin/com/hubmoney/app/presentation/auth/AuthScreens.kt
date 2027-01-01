@@ -499,7 +499,7 @@ private fun SetupStepRow(number: Int, text: String) {
 }
 
 @Composable
-private fun HubMoneyBrandMark(size: Dp = 48.dp) {
+internal fun HubMoneyBrandMark(size: Dp = 48.dp) {
     val semantic = HubMoneyTheme.semantic
     Surface(
         modifier = Modifier.size(size),

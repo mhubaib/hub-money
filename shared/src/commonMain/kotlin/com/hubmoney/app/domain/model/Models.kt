@@ -130,4 +130,22 @@ data class NotificationPreferences(
     val reminderMinute: Int = 0
 )
 
+@Serializable
+data class TransactionBookmark(
+    val id: String,
+    val title: String,
+    val type: TransactionType,
+    val amountMinor: Long,
+    val feeMinor: Long = 0L,
+    val accountId: String,
+    val toAccountId: String? = null,
+    val categoryId: String? = null,
+    val subcategoryId: String? = null,
+    val note: String = "",
+    val useCount: Int = 0,
+    val lastUsedAtEpochMs: Long = 0L,
+    val createdAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L
+)
+
 const val CURRENT_SCHEMA_VERSION = 1

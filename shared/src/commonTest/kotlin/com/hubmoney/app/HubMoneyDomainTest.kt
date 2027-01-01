@@ -15,7 +15,9 @@ import com.hubmoney.app.domain.model.DeleteAllDataResult
 import com.hubmoney.app.domain.model.ImportMode
 import com.hubmoney.app.domain.model.Subcategory
 import com.hubmoney.app.domain.model.Transaction
+import com.hubmoney.app.domain.model.TransactionBookmark
 import com.hubmoney.app.domain.model.TransactionType
+import com.hubmoney.app.presentation.bookmarks.sortBookmarks
 import com.hubmoney.app.domain.repository.AccountRepository
 import com.hubmoney.app.domain.repository.CategoryRepository
 import com.hubmoney.app.domain.repository.TransactionRepository
@@ -456,6 +458,17 @@ class HubMoneyDomainTest {
         BiometricLockGuard.suppressNextRelock()
         assertTrue(BiometricLockGuard.consumeSuppressOnStop())
         assertTrue(!BiometricLockGuard.consumeSuppressOnStop())
+    }
+
+    @Test
+    fun sortBookmarks_ordersByUseCountRecencyThenTitle() {
+        val list = listOf(
+            TransactionBookmark("b1", "Zakat", TransactionType.EXPENSE, 100_000L, accountId = bank.id, useCount = 0, updatedAtEpochMs = 10L),
+            TransactionBookmark("b2", "Kopi Pagi", TransactionType.EXPENSE, 25_000L, accountId = cash.id, useCount = 5, lastUsedAtEpochMs = 50L),
+            TransactionBookmark("b3", "WiFi", TransactionType.EXPENSE, 350_000L, accountId = bank.id, useCount = 5, lastUsedAtEpochMs = 100L),
+            TransactionBookmark("b4", "Alpha", TransactionType.INCOME, 500_000L, accountId = bank.id, useCount = 0, updatedAtEpochMs = 10L)
+        )
+        assertEquals(listOf("b3", "b2", "b4", "b1"), sortBookmarks(list).map { it.id })
     }
 
     private class FakeAccountRepository(val accounts: MutableList<Account>) : AccountRepository {

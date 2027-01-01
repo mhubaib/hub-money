@@ -24,12 +24,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -76,6 +79,8 @@ import com.hubmoney.app.domain.model.CategoryType
 import com.hubmoney.app.domain.model.Transaction
 import com.hubmoney.app.domain.model.TransactionType
 import com.hubmoney.app.domain.usecase.CategoryFilterHelper
+import com.hubmoney.app.domain.model.TransactionBookmark
+import com.hubmoney.app.presentation.bookmarks.BookmarkPickerBottomSheet
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -85,7 +90,8 @@ import kotlin.time.Instant
 private enum class ActivePickerSheet {
     FROM_ACCOUNT,
     TO_ACCOUNT,
-    CATEGORY
+    CATEGORY,
+    BOOKMARK
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,34 +114,61 @@ fun TransactionFormScreen(
         occurredAtEpochMs: Long
     ) -> Unit,
     onDelete: (Transaction) -> Unit,
-    initialType: TransactionType? = null
+    initialType: TransactionType? = null,
+    initialBookmark: TransactionBookmark? = null,
+    bookmarks: List<TransactionBookmark> = emptyList(),
+    onSaveBookmark: (
+        title: String,
+        type: TransactionType,
+        amountMinor: Long,
+        feeMinor: Long,
+        accountId: String,
+        toAccountId: String?,
+        categoryId: String?,
+        subcategoryId: String?,
+        note: String
+    ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    onBookmarkUsed: (String) -> Unit = {},
+    bookmarkMessages: SharedFlow<String>? = null
 ) {
     val semantic = HubMoneyTheme.semantic
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(messages) {
         messages.collect { snackbarHostState.showSnackbar(it) }
     }
+    LaunchedEffect(bookmarkMessages) {
+        bookmarkMessages?.collect { snackbarHostState.showSnackbar(it) }
+    }
 
-    var type by remember(existing, initialType) {
-        mutableStateOf(existing?.type ?: initialType ?: TransactionType.EXPENSE)
+    var type by remember(existing, initialType, initialBookmark) {
+        mutableStateOf(existing?.type ?: initialBookmark?.type ?: initialType ?: TransactionType.EXPENSE)
     }
-    var amountDigits by remember(existing) { mutableStateOf(existing?.amountMinor?.toString().orEmpty()) }
-    var feeDigits by remember(existing) {
-        mutableStateOf(existing?.feeMinor?.takeIf { it > 0L }?.toString().orEmpty())
+    var amountDigits by remember(existing, initialBookmark) {
+        mutableStateOf((existing?.amountMinor ?: initialBookmark?.amountMinor)?.takeIf { it > 0L }?.toString().orEmpty())
     }
-    var accountId by remember(existing, uiState.accounts) {
+    var feeDigits by remember(existing, initialBookmark) {
+        mutableStateOf((existing?.feeMinor ?: initialBookmark?.feeMinor)?.takeIf { it > 0L }?.toString().orEmpty())
+    }
+    var accountId by remember(existing, initialBookmark, uiState.accounts) {
         mutableStateOf(
             existing?.accountId
+                ?: initialBookmark?.accountId?.takeIf { id -> uiState.accounts.any { it.id == id } }
                 ?: uiState.accounts.firstOrNull { it.isActive }?.id
                 ?: uiState.accounts.firstOrNull()?.id.orEmpty()
         )
     }
-    var toAccountId by remember(existing, uiState.accounts) {
-        mutableStateOf(existing?.toAccountId)
+    var toAccountId by remember(existing, initialBookmark, uiState.accounts) {
+        mutableStateOf(existing?.toAccountId ?: initialBookmark?.toAccountId)
     }
-    var categoryId by remember(existing) { mutableStateOf(existing?.categoryId) }
-    var subcategoryId by remember(existing) { mutableStateOf(existing?.subcategoryId) }
-    var note by remember(existing) { mutableStateOf(existing?.note.orEmpty()) }
+    var categoryId by remember(existing, initialBookmark) {
+        mutableStateOf(existing?.categoryId ?: initialBookmark?.categoryId)
+    }
+    var subcategoryId by remember(existing, initialBookmark) {
+        mutableStateOf(existing?.subcategoryId ?: initialBookmark?.subcategoryId)
+    }
+    var note by remember(existing, initialBookmark) {
+        mutableStateOf(existing?.note ?: initialBookmark?.note.orEmpty())
+    }
     var occurredAtEpochMs by remember(existing) {
         mutableStateOf(existing?.occurredAtEpochMs ?: currentEpochMs())
     }
@@ -144,6 +177,7 @@ fun TransactionFormScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showSaveBookmarkDialog by remember { mutableStateOf(false) }
 
     val availableAccounts = remember(uiState.accounts, existing) {
         uiState.accounts.filter {
@@ -204,6 +238,13 @@ fun TransactionFormScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showSaveBookmarkDialog = true }) {
+                        Icon(
+                            Icons.Rounded.BookmarkBorder,
+                            contentDescription = "Simpan sebagai bookmark",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (existing != null) {
                         IconButton(onClick = { showDeleteConfirm = true }) {
                             Icon(
@@ -297,6 +338,34 @@ fun TransactionFormScreen(
                     }
                 }
             )
+
+            if (existing == null && bookmarks.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(HubMoneyTokens.PillRadius),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .align(Alignment.Start)
+                        .clickable { activeSheet = ActivePickerSheet.BOOKMARK }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bookmark,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Gunakan Bookmark (${bookmarks.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
+            }
 
             HeroAmountInput(
                 rawDigits = amountDigits,
@@ -593,6 +662,28 @@ fun TransactionFormScreen(
                 onDismiss = { activeSheet = null }
             )
         }
+        ActivePickerSheet.BOOKMARK -> {
+            val accMap = remember(uiState.accounts) { uiState.accounts.associateBy { it.id } }
+            val catMap = remember(uiState.categories) { uiState.categories.associateBy { it.id } }
+            BookmarkPickerBottomSheet(
+                bookmarks = bookmarks,
+                accountsById = accMap,
+                categoriesById = catMap,
+                onSelect = { bm ->
+                    type = bm.type
+                    amountDigits = bm.amountMinor.takeIf { it > 0L }?.toString().orEmpty()
+                    feeDigits = bm.feeMinor.takeIf { it > 0L }?.toString().orEmpty()
+                    if (uiState.accounts.any { it.id == bm.accountId }) accountId = bm.accountId
+                    toAccountId = bm.toAccountId
+                    categoryId = bm.categoryId
+                    subcategoryId = bm.subcategoryId
+                    note = bm.note
+                    activeSheet = null
+                    onBookmarkUsed(bm.id)
+                },
+                onDismiss = { activeSheet = null }
+            )
+        }
         null -> Unit
     }
 
@@ -664,6 +755,60 @@ fun TransactionFormScreen(
                 onDelete(existing)
             },
             onDismiss = { showDeleteConfirm = false }
+        )
+    }
+
+    if (showSaveBookmarkDialog) {
+        val suggestedTitle = note.trim().ifBlank {
+            selectedSubcategory?.name ?: selectedCategory?.name ?: type.label
+        }
+        var bookmarkTitle by remember { mutableStateOf(suggestedTitle) }
+        AlertDialog(
+            onDismissRequest = { showSaveBookmarkDialog = false },
+            title = { Text("Simpan sebagai Bookmark") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Simpan detail transaksi ini sebagai template agar cepat dipakai lagi.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = bookmarkTitle,
+                        onValueChange = { bookmarkTitle = it },
+                        label = { Text("Nama Template") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onSaveBookmark(
+                            bookmarkTitle,
+                            type,
+                            parsedAmount,
+                            parsedFee,
+                            accountId,
+                            toAccountId,
+                            categoryId,
+                            subcategoryId,
+                            note
+                        )
+                        showSaveBookmarkDialog = false
+                    },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Simpan")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveBookmarkDialog = false }) {
+                    Text("Batal")
+                }
+            }
         )
     }
 }

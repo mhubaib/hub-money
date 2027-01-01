@@ -4,11 +4,13 @@ import com.hubmoney.app.data.codec.CsvTransactionCodec
 import com.hubmoney.app.data.codec.JsonBackupCodec
 import com.hubmoney.app.data.repository.FirebaseAuthRepository
 import com.hubmoney.app.data.repository.FirestoreAccountRepository
+import com.hubmoney.app.data.repository.FirestoreBookmarkRepository
 import com.hubmoney.app.data.repository.FirestoreCategoryRepository
 import com.hubmoney.app.data.repository.FirestoreTransactionRepository
 import com.hubmoney.app.data.repository.KmpNotifierNotificationRepository
 import com.hubmoney.app.domain.repository.AccountRepository
 import com.hubmoney.app.domain.repository.AuthRepository
+import com.hubmoney.app.domain.repository.BookmarkRepository
 import com.hubmoney.app.domain.repository.CategoryRepository
 import com.hubmoney.app.domain.repository.NotificationRepository
 import com.hubmoney.app.domain.repository.TransactionRepository
@@ -25,6 +27,7 @@ import com.hubmoney.app.domain.usecase.RecalculateAccountBalancesUseCase
 import com.hubmoney.app.domain.usecase.SaveTransactionUseCase
 import com.hubmoney.app.presentation.accounts.AccountsViewModel
 import com.hubmoney.app.presentation.auth.AuthViewModel
+import com.hubmoney.app.presentation.bookmarks.BookmarksViewModel
 import com.hubmoney.app.presentation.categories.CategoriesViewModel
 import com.hubmoney.app.presentation.dashboard.DashboardViewModel
 import com.hubmoney.app.presentation.settings.SettingsViewModel
@@ -42,6 +45,7 @@ val appModule = module {
     single<AccountRepository> { FirestoreAccountRepository() }
     single<CategoryRepository> { FirestoreCategoryRepository() }
     single<TransactionRepository> { FirestoreTransactionRepository() }
+    single<BookmarkRepository> { FirestoreBookmarkRepository() }
     single<NotificationRepository> { KmpNotifierNotificationRepository() }
 
     // UseCases
@@ -63,5 +67,6 @@ val appModule = module {
     viewModelOf(::TransactionsViewModel)
     viewModelOf(::AccountsViewModel)
     viewModelOf(::CategoriesViewModel)
+    viewModelOf(::BookmarksViewModel)
     viewModelOf(::SettingsViewModel)
 }

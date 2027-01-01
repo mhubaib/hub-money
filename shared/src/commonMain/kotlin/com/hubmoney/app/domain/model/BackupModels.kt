@@ -52,5 +52,7 @@ data class DeleteAllDataResult(
     val deletedAccounts: Int,
     val deletedCategories: Int,
     val deletedSubcategories: Int,
-    val deletedTransactions: Int
+    val deletedTransactions: Int,
+    val deletedBudgets: Int = 0,
+    val deletedBookmarks: Int = 0
 )

@@ -7,6 +7,7 @@ import com.hubmoney.app.domain.model.Category
 import com.hubmoney.app.domain.model.CategoryType
 import com.hubmoney.app.domain.model.Subcategory
 import com.hubmoney.app.domain.model.Transaction
+import com.hubmoney.app.domain.model.TransactionBookmark
 import com.hubmoney.app.domain.model.TransactionType
 import com.hubmoney.app.domain.model.UserProfile
 import kotlinx.serialization.Serializable
@@ -204,6 +205,56 @@ fun Transaction.toDto() = TransactionDto(
     subcategoryId = subcategoryId,
     note = note,
     occurredAtEpochMs = occurredAtEpochMs,
+    createdAtEpochMs = createdAtEpochMs,
+    updatedAtEpochMs = updatedAtEpochMs
+)
+
+@Serializable
+data class TransactionBookmarkDto(
+    val title: String = "",
+    val type: String = TransactionType.EXPENSE.name,
+    val amountMinor: Long = 0L,
+    val feeMinor: Long = 0L,
+    val accountId: String = "",
+    val toAccountId: String? = null,
+    val categoryId: String? = null,
+    val subcategoryId: String? = null,
+    val note: String = "",
+    val useCount: Int = 0,
+    val lastUsedAtEpochMs: Long = 0L,
+    val createdAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L
+)
+
+fun TransactionBookmarkDto.toDomain(id: String) = TransactionBookmark(
+    id = id,
+    title = title,
+    type = runCatching { TransactionType.valueOf(type) }.getOrDefault(TransactionType.EXPENSE),
+    amountMinor = amountMinor,
+    feeMinor = feeMinor,
+    accountId = accountId,
+    toAccountId = toAccountId,
+    categoryId = categoryId,
+    subcategoryId = subcategoryId,
+    note = note,
+    useCount = useCount,
+    lastUsedAtEpochMs = lastUsedAtEpochMs,
+    createdAtEpochMs = createdAtEpochMs,
+    updatedAtEpochMs = updatedAtEpochMs
+)
+
+fun TransactionBookmark.toDto() = TransactionBookmarkDto(
+    title = title,
+    type = type.name,
+    amountMinor = amountMinor,
+    feeMinor = feeMinor,
+    accountId = accountId,
+    toAccountId = toAccountId,
+    categoryId = categoryId,
+    subcategoryId = subcategoryId,
+    note = note,
+    useCount = useCount,
+    lastUsedAtEpochMs = lastUsedAtEpochMs,
     createdAtEpochMs = createdAtEpochMs,
     updatedAtEpochMs = updatedAtEpochMs
 )

@@ -8,6 +8,7 @@ import com.hubmoney.app.domain.model.ImportMode
 import com.hubmoney.app.domain.model.NotificationPreferences
 import com.hubmoney.app.domain.model.Subcategory
 import com.hubmoney.app.domain.model.Transaction
+import com.hubmoney.app.domain.model.TransactionBookmark
 import com.hubmoney.app.domain.model.UserProfile
 import kotlinx.coroutines.flow.Flow
 
@@ -79,4 +80,11 @@ interface NotificationRepository {
     suspend fun setDailyReminder(uid: String, preferences: NotificationPreferences): AppResult<Unit>
     suspend fun getDailyReminderPreferences(uid: String): NotificationPreferences
     fun cancelLocalReminder()
+}
+
+interface BookmarkRepository {
+    fun observeBookmarks(uid: String): Flow<List<TransactionBookmark>>
+    suspend fun upsertBookmark(uid: String, bookmark: TransactionBookmark): AppResult<Unit>
+    suspend fun incrementUsage(uid: String, bookmarkId: String, usedAtEpochMs: Long): AppResult<Unit>
+    suspend fun deleteBookmark(uid: String, bookmarkId: String): AppResult<Unit>
 }

@@ -63,6 +63,8 @@ import com.hubmoney.app.presentation.auth.BiometricLockScreen
 import com.hubmoney.app.presentation.auth.FirebaseSetupRequiredScreen
 import com.hubmoney.app.presentation.auth.LoginScreen
 import com.hubmoney.app.presentation.auth.RegisterScreen
+import com.hubmoney.app.presentation.bookmarks.BookmarksScreen
+import com.hubmoney.app.presentation.bookmarks.BookmarksViewModel
 import com.hubmoney.app.presentation.categories.CategoriesScreen
 import com.hubmoney.app.presentation.categories.CategoriesViewModel
 import com.hubmoney.app.presentation.dashboard.DashboardScreen
@@ -99,6 +101,7 @@ fun App(
 ) {
     var themeMode by remember { mutableStateOf(loadSavedThemeMode()) }
     var biometricLockEnabled by remember { mutableStateOf(loadBiometricLockEnabled()) }
+    var isLockOverlayVisible by remember { mutableStateOf(false) }
     val systemDark = isSystemInDarkTheme()
     val useDarkTheme = when (themeMode) {
         ThemeMode.SYSTEM -> systemDark
@@ -106,8 +109,8 @@ fun App(
         ThemeMode.DARK -> true
     }
 
-    LaunchedEffect(useDarkTheme) {
-        onDarkThemeChanged(useDarkTheme)
+    LaunchedEffect(useDarkTheme, isLockOverlayVisible) {
+        onDarkThemeChanged(useDarkTheme || isLockOverlayVisible)
     }
 
     HubMoneyTheme(darkTheme = useDarkTheme) {
@@ -127,7 +130,8 @@ fun App(
                 onBiometricLockChanged = { enabled ->
                     biometricLockEnabled = enabled
                     saveBiometricLockEnabled(enabled)
-                }
+                },
+                onLockOverlayVisibleChanged = { isLockOverlayVisible = it }
             )
         }
     }
@@ -138,7 +142,8 @@ private fun HubMoneyRoot(
     themeMode: ThemeMode,
     onThemeModeChange: (ThemeMode) -> Unit,
     biometricLockEnabled: Boolean,
-    onBiometricLockChanged: (Boolean) -> Unit
+    onBiometricLockChanged: (Boolean) -> Unit,
+    onLockOverlayVisibleChanged: (Boolean) -> Unit
 ) {
     val authViewModel: AuthViewModel = koinViewModel()
     val authState by authViewModel.uiState.collectAsState()
@@ -149,6 +154,11 @@ private fun HubMoneyRoot(
     var sawLoggedOutState by remember { mutableStateOf(false) }
 
     val isLoggedIn = authState.currentUser != null
+    val showLockOverlay = !authState.isCheckingSession && isLoggedIn && biometricLockEnabled && !isAppUnlocked
+
+    LaunchedEffect(showLockOverlay) {
+        onLockOverlayVisibleChanged(showLockOverlay)
+    }
 
     LaunchedEffect(authState.isCheckingSession, isLoggedIn) {
         if (!authState.isCheckingSession && !isLoggedIn) {
@@ -240,7 +250,7 @@ private fun HubMoneyRoot(
                     pendingRelock = false
                 }
             )
-            if (biometricLockEnabled && !isAppUnlocked) {
+            if (showLockOverlay) {
                 BiometricLockScreen(
                     onUnlocked = {
                         isAppUnlocked = true
@@ -273,6 +283,7 @@ private fun MainShell(
     val transactionsViewModel: TransactionsViewModel = koinViewModel()
     val accountsViewModel: AccountsViewModel = koinViewModel()
     val categoriesViewModel: CategoriesViewModel = koinViewModel()
+    val bookmarksViewModel: BookmarksViewModel = koinViewModel()
     val settingsViewModel: SettingsViewModel = koinViewModel()
     var hideBalance by rememberSaveable { mutableStateOf(false) }
 
@@ -375,7 +386,29 @@ private fun MainShell(
                         },
                         onEditTransaction = { id -> navController.navigate(Route.TransactionForm(id)) },
                         hideBalance = hideBalance,
-                        onToggleHideBalance = { hideBalance = !hideBalance }
+                        onToggleHideBalance = { hideBalance = !hideBalance },
+                        onOpenBookmarks = { navController.navigate(Route.Bookmarks) }
+                    )
+                }
+
+                composable<Route.Bookmarks> {
+                    val state by bookmarksViewModel.uiState.collectAsState()
+                    BookmarksScreen(
+                        uiState = state,
+                        messages = bookmarksViewModel.messages,
+                        onBack = { navController.popBackStack() },
+                        onSelectType = bookmarksViewModel::selectType,
+                        onUseBookmark = { bm ->
+                            bookmarksViewModel.markUsed(bm.id)
+                            navController.navigate(
+                                Route.TransactionForm(
+                                    transactionId = null,
+                                    bookmarkId = bm.id
+                                )
+                            )
+                        },
+                        onSaveBookmark = bookmarksViewModel::saveBookmark,
+                        onDeleteBookmark = bookmarksViewModel::deleteBookmark
                     )
                 }
 
@@ -413,7 +446,13 @@ private fun MainShell(
                 composable<Route.TransactionForm> { entry ->
                     val route = entry.toRoute<Route.TransactionForm>()
                     val state by transactionsViewModel.uiState.collectAsState()
+                    val bookmarkState by bookmarksViewModel.uiState.collectAsState()
                     val existing = transactionsViewModel.findTransaction(route.transactionId)
+                    val initialBookmark = if (route.transactionId == null) {
+                        bookmarksViewModel.findBookmark(route.bookmarkId)
+                    } else {
+                        null
+                    }
                     val initialType = route.initialType?.let { name ->
                         TransactionType.entries.firstOrNull { it.name == name }
                     }
@@ -440,7 +479,25 @@ private fun MainShell(
                         onDelete = { tx ->
                             transactionsViewModel.deleteTransaction(tx) { navController.popBackStack() }
                         },
-                        initialType = initialType
+                        initialType = initialType,
+                        initialBookmark = initialBookmark,
+                        bookmarks = bookmarkState.bookmarks,
+                        onSaveBookmark = { title, type, amount, fee, accId, toAccId, catId, subId, note ->
+                            bookmarksViewModel.saveBookmark(
+                                existing = null,
+                                title = title,
+                                type = type,
+                                amountMinor = amount,
+                                feeMinor = fee,
+                                accountId = accId,
+                                toAccountId = toAccId,
+                                categoryId = catId,
+                                subcategoryId = subId,
+                                note = note
+                            )
+                        },
+                        onBookmarkUsed = bookmarksViewModel::markUsed,
+                        bookmarkMessages = bookmarksViewModel.messages
                     )
                 }
 

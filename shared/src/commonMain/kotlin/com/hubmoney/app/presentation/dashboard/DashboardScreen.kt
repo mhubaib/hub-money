@@ -32,6 +32,10 @@ import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Savings
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -41,11 +45,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -85,16 +93,29 @@ fun DashboardScreen(
     onOpenSettings: () -> Unit,
     onEditTransaction: (String) -> Unit,
     hideBalance: Boolean = false,
-    onToggleHideBalance: () -> Unit = {}
+    onToggleHideBalance: () -> Unit = {},
+    onOpenBudgets: (() -> Unit)? = null,
+    onOpenStatistics: (() -> Unit)? = null,
+    onOpenAssetGrowth: (() -> Unit)? = null,
+    onOpenBookmarks: () -> Unit = {}
 ) {
     val semantic = HubMoneyTheme.semantic
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val accountsById = remember(uiState.allAccounts) { uiState.allAccounts.associateBy { it.id } }
     val categoriesById = remember(uiState.categories) { uiState.categories.associateBy { it.id } }
     val subcategoriesById = remember(uiState.subcategories) { uiState.subcategories.associateBy { it.id } }
 
+    fun showComingSoon(feature: String) {
+        scope.launch {
+            snackbarHostState.showSnackbar("Fitur $feature segera hadir di tahap berikutnya.")
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             if (!uiState.isLoading) {
                 FloatingActionButton(
@@ -157,13 +178,17 @@ fun DashboardScreen(
                     )
                 }
 
-                // Quick Actions Row
+                // Quick Actions Grid (2 x 4)
                 item {
                     QuickActionsRow(
                         onAdd = onAddTransaction,
                         onTransfer = onQuickTransfer,
                         onHistory = onOpenTransactions,
                         onAccounts = onOpenAccounts,
+                        onBudgets = { onOpenBudgets?.invoke() ?: showComingSoon("Budgeting") },
+                        onStatistics = { onOpenStatistics?.invoke() ?: showComingSoon("Statistik") },
+                        onAssetGrowth = { onOpenAssetGrowth?.invoke() ?: showComingSoon("Grafik Aset") },
+                        onBookmarks = onOpenBookmarks,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
                 }
@@ -578,37 +603,75 @@ private fun QuickActionsRow(
     onTransfer: () -> Unit,
     onHistory: () -> Unit,
     onAccounts: () -> Unit,
+    onBudgets: () -> Unit,
+    onStatistics: () -> Unit,
+    onAssetGrowth: () -> Unit,
+    onBookmarks: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    Column(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        QuickActionButton(
-            label = "Catat",
-            icon = Icons.Rounded.Add,
-            isPrimary = true,
-            onClick = onAdd,
-            modifier = Modifier.weight(1f)
-        )
-        QuickActionButton(
-            label = "Transfer",
-            icon = Icons.Rounded.SwapHoriz,
-            onClick = onTransfer,
-            modifier = Modifier.weight(1f)
-        )
-        QuickActionButton(
-            label = "Riwayat",
-            icon = Icons.AutoMirrored.Rounded.ReceiptLong,
-            onClick = onHistory,
-            modifier = Modifier.weight(1f)
-        )
-        QuickActionButton(
-            label = "Akun",
-            icon = Icons.Rounded.AccountBalanceWallet,
-            onClick = onAccounts,
-            modifier = Modifier.weight(1f)
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            QuickActionButton(
+                label = "Catat",
+                icon = Icons.Rounded.Add,
+                isPrimary = true,
+                onClick = onAdd,
+                modifier = Modifier.weight(1f)
+            )
+            QuickActionButton(
+                label = "Transfer",
+                icon = Icons.Rounded.SwapHoriz,
+                onClick = onTransfer,
+                modifier = Modifier.weight(1f)
+            )
+            QuickActionButton(
+                label = "Riwayat",
+                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
+                onClick = onHistory,
+                modifier = Modifier.weight(1f)
+            )
+            QuickActionButton(
+                label = "Akun",
+                icon = Icons.Rounded.AccountBalanceWallet,
+                onClick = onAccounts,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            QuickActionButton(
+                label = "Budget",
+                icon = Icons.Rounded.Savings,
+                onClick = onBudgets,
+                modifier = Modifier.weight(1f)
+            )
+            QuickActionButton(
+                label = "Statistik",
+                icon = Icons.Rounded.BarChart,
+                onClick = onStatistics,
+                modifier = Modifier.weight(1f)
+            )
+            QuickActionButton(
+                label = "Aset",
+                icon = Icons.AutoMirrored.Rounded.ShowChart,
+                onClick = onAssetGrowth,
+                modifier = Modifier.weight(1f)
+            )
+            QuickActionButton(
+                label = "Bookmark",
+                icon = Icons.Rounded.Bookmark,
+                onClick = onBookmarks,
+                modifier = Modifier.weight(1f)
+            )
+        }
     }
 }
 
