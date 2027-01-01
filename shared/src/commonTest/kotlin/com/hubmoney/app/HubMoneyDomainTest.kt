@@ -23,9 +23,14 @@ import com.hubmoney.app.presentation.bookmarks.sortBookmarks
 import com.hubmoney.app.domain.repository.AccountRepository
 import com.hubmoney.app.domain.repository.CategoryRepository
 import com.hubmoney.app.domain.repository.TransactionRepository
+import com.hubmoney.app.domain.usecase.AssetRange
 import com.hubmoney.app.domain.usecase.BalanceCalculator
+import com.hubmoney.app.domain.usecase.CalculateAssetHistoryUseCase
 import com.hubmoney.app.domain.usecase.CalculateBudgetProgressUseCase
+import com.hubmoney.app.domain.usecase.CalculateCategoryDetailStatisticsUseCase
+import com.hubmoney.app.domain.usecase.CalculateMonthlyStatisticsUseCase
 import com.hubmoney.app.domain.usecase.CalculateMonthlySummaryUseCase
+import com.hubmoney.app.domain.usecase.TRANSFER_FEE_CATEGORY_ID
 import com.hubmoney.app.domain.usecase.CategoryFilterHelper
 import com.hubmoney.app.domain.usecase.ClearAllDataUseCase
 import com.hubmoney.app.domain.usecase.ClearAllTransactionsUseCase
@@ -507,6 +512,122 @@ class HubMoneyDomainTest {
         assertEquals(350_000L, foodProgress.spentMinor)
         assertEquals(-50_000L, foodProgress.remainingMinor)
         assertEquals(BudgetStatus.EXCEEDED, foodProgress.status)
+    }
+
+    @Test
+    fun calculateStatistics_computesMonthlyDeltaTop5OthersAndSixMonthDetail() {
+        val tz = TimeZone.UTC
+        val dec = LocalDateTime(2026, 12, 10, 10, 0).toInstant(tz).toEpochMilliseconds()
+        val jan = LocalDateTime(2027, 1, 10, 10, 0).toInstant(tz).toEpochMilliseconds()
+        val teaSub = Subcategory("sub_tea", foodCat.id, "Teh")
+
+        val extraCats = (1..6).map { i -> Category("cat_e$i", "Kat $i", CategoryType.EXPENSE) }
+        val allCats = listOf(foodCat, salaryCat) + extraCats
+        val txs = buildList {
+            add(Transaction("t_dec_food", TransactionType.EXPENSE, 100_000L, accountId = cash.id, categoryId = foodCat.id, occurredAtEpochMs = dec))
+            add(Transaction("t_jan_coffee", TransactionType.EXPENSE, 120_000L, accountId = cash.id, categoryId = foodCat.id, subcategoryId = coffeeSub.id, occurredAtEpochMs = jan))
+            add(Transaction("t_jan_tea", TransactionType.EXPENSE, 80_000L, accountId = bank.id, categoryId = foodCat.id, subcategoryId = teaSub.id, occurredAtEpochMs = jan))
+            add(Transaction("t_jan_fee", TransactionType.TRANSFER, 500_000L, feeMinor = 10_000L, accountId = bank.id, toAccountId = cash.id, occurredAtEpochMs = jan))
+            add(Transaction("t_jan_inc", TransactionType.INCOME, 2_000_000L, accountId = bank.id, categoryId = salaryCat.id, occurredAtEpochMs = jan))
+            extraCats.forEachIndexed { idx, cat ->
+                add(Transaction("t_ex_$idx", TransactionType.EXPENSE, (idx + 1) * 5_000L, accountId = cash.id, categoryId = cat.id, occurredAtEpochMs = jan))
+            }
+        }
+
+        val monthly = CalculateMonthlyStatisticsUseCase()(2027, 1, CategoryType.EXPENSE, txs, allCats, timeZone = tz)
+        // 200k food + 10k fee + (5+10+15+20+25+30)k = 315k
+        assertEquals(315_000L, monthly.totalMinor)
+        // Previous month (Dec) had 100k -> +215%
+        assertEquals(100_000L, monthly.delta.previousMinor)
+        assertTrue(monthly.categories.any { it.categoryId == TRANSFER_FEE_CATEGORY_ID && it.totalMinor == 10_000L })
+        // Donut caps to Top 5 + "Lainnya" (6 items)
+        assertEquals(6, monthly.donutItems.size)
+        assertEquals("Lainnya", monthly.donutItems.last().categoryName)
+
+        // Filter by bank account captures bank food (80k) + bank transfer fee (10k) = 90k
+        val bankOnly = CalculateMonthlyStatisticsUseCase()(2027, 1, CategoryType.EXPENSE, txs, allCats, accountId = bank.id, timeZone = tz)
+        assertEquals(90_000L, bankOnly.totalMinor)
+
+        // Category detail for foodCat: 2 subcategories, 6-month trend ending Jan 2027
+        val detail = CalculateCategoryDetailStatisticsUseCase()(
+            categoryId = foodCat.id,
+            type = CategoryType.EXPENSE,
+            year = 2027,
+            month = 1,
+            transactions = txs,
+            categories = allCats,
+            subcategories = listOf(coffeeSub, teaSub),
+            timeZone = tz
+        )
+        assertEquals(200_000L, detail.totalMinor)
+        assertEquals(2, detail.subcategories.size)
+        assertEquals("Kopi", detail.subcategories.first().name)
+        assertEquals(6, detail.sixMonthTrend.size)
+        assertEquals(100_000L, detail.sixMonthTrend[4].amountMinor) // Dec 2026
+        assertEquals(200_000L, detail.sixMonthTrend[5].amountMinor) // Jan 2027
+        assertEquals(2, detail.transactions.size)
+
+        // Transfer fee detail lists transfer txs with fee > 0
+        val feeDetail = CalculateCategoryDetailStatisticsUseCase()(
+            categoryId = TRANSFER_FEE_CATEGORY_ID,
+            type = CategoryType.EXPENSE,
+            year = 2027,
+            month = 1,
+            transactions = txs,
+            categories = allCats,
+            subcategories = listOf(coffeeSub, teaSub),
+            timeZone = tz
+        )
+        assertEquals(10_000L, feeDetail.totalMinor)
+        assertEquals(listOf("t_jan_fee"), feeDetail.transactions.map { it.id })
+    }
+
+    @Test
+    fun calculateAssetHistory_matchesRecalculatedBalancesAndTracksTransferFee() {
+        val tz = TimeZone.UTC
+        val oct = LocalDateTime(2026, 10, 15, 10, 0).toInstant(tz).toEpochMilliseconds()
+        val dec = LocalDateTime(2026, 12, 10, 10, 0).toInstant(tz).toEpochMilliseconds()
+        val jan = LocalDateTime(2027, 1, 1, 9, 0).toInstant(tz).toEpochMilliseconds()
+        val inactiveAcc = Account("acc_old", "Lama", AccountType.BANK, initialBalanceMinor = 999_000L, currentBalanceMinor = 999_000L, isActive = false)
+
+        val txs = listOf(
+            Transaction("t1", TransactionType.INCOME, 2_000_000L, accountId = bank.id, categoryId = salaryCat.id, occurredAtEpochMs = oct),
+            Transaction("t2", TransactionType.TRANSFER, 300_000L, feeMinor = 2_500L, accountId = bank.id, toAccountId = cash.id, occurredAtEpochMs = dec),
+            Transaction("t3", TransactionType.EXPENSE, 50_000L, accountId = cash.id, categoryId = foodCat.id, occurredAtEpochMs = jan)
+        )
+
+        val accounts = listOf(cash, bank, inactiveAcc)
+        val recalc = BalanceCalculator.recalculateAll(accounts, txs)
+        val expectedActiveTotal = (recalc[cash.id] ?: 0L) + (recalc[bank.id] ?: 0L)
+
+        // All active accounts mode excludes inactiveAcc
+        val totalHistory = CalculateAssetHistoryUseCase()(
+            accounts = accounts,
+            transactions = txs,
+            range = AssetRange.SIX_MONTHS,
+            selectedAccountId = null,
+            nowEpochMs = jan,
+            timeZone = tz
+        )
+        assertEquals(6, totalHistory.points.size)
+        assertEquals(expectedActiveTotal, totalHistory.endBalanceMinor)
+        assertEquals(2, totalHistory.accountSummaries.size)
+        // Net change from start (Aug 2026: initial 1.5M) to Jan 2027: +2M - 2.5k - 50k = +1.947.500
+        assertEquals(1_500_000L, totalHistory.startBalanceMinor)
+        assertEquals(1_947_500L, totalHistory.changeMinor)
+
+        // Single account mode (bank)
+        val bankHistory = CalculateAssetHistoryUseCase()(
+            accounts = accounts,
+            transactions = txs,
+            range = AssetRange.SIX_MONTHS,
+            selectedAccountId = bank.id,
+            nowEpochMs = jan,
+            timeZone = tz
+        )
+        assertEquals(recalc[bank.id], bankHistory.endBalanceMinor)
+        assertEquals(1_000_000L, bankHistory.startBalanceMinor)
+        assertEquals(2_000_000L - 302_500L, bankHistory.changeMinor)
     }
 
     private class FakeAccountRepository(val accounts: MutableList<Account>) : AccountRepository {

@@ -16,7 +16,10 @@ import com.hubmoney.app.domain.repository.BudgetRepository
 import com.hubmoney.app.domain.repository.CategoryRepository
 import com.hubmoney.app.domain.repository.NotificationRepository
 import com.hubmoney.app.domain.repository.TransactionRepository
+import com.hubmoney.app.domain.usecase.CalculateAssetHistoryUseCase
 import com.hubmoney.app.domain.usecase.CalculateBudgetProgressUseCase
+import com.hubmoney.app.domain.usecase.CalculateCategoryDetailStatisticsUseCase
+import com.hubmoney.app.domain.usecase.CalculateMonthlyStatisticsUseCase
 import com.hubmoney.app.domain.usecase.CalculateMonthlySummaryUseCase
 import com.hubmoney.app.domain.usecase.ClearAllDataUseCase
 import com.hubmoney.app.domain.usecase.ClearAllTransactionsUseCase
@@ -29,12 +32,14 @@ import com.hubmoney.app.domain.usecase.PreviewCsvImportUseCase
 import com.hubmoney.app.domain.usecase.RecalculateAccountBalancesUseCase
 import com.hubmoney.app.domain.usecase.SaveTransactionUseCase
 import com.hubmoney.app.presentation.accounts.AccountsViewModel
+import com.hubmoney.app.presentation.assets.AssetGrowthViewModel
 import com.hubmoney.app.presentation.auth.AuthViewModel
 import com.hubmoney.app.presentation.bookmarks.BookmarksViewModel
 import com.hubmoney.app.presentation.budgets.BudgetsViewModel
 import com.hubmoney.app.presentation.categories.CategoriesViewModel
 import com.hubmoney.app.presentation.dashboard.DashboardViewModel
 import com.hubmoney.app.presentation.settings.SettingsViewModel
+import com.hubmoney.app.presentation.statistics.StatisticsViewModel
 import com.hubmoney.app.presentation.transactions.TransactionsViewModel
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.module
@@ -59,6 +64,9 @@ val appModule = module {
     factory { RecalculateAccountBalancesUseCase(get(), get()) }
     factory { CalculateMonthlySummaryUseCase() }
     factory { CalculateBudgetProgressUseCase() }
+    factory { CalculateMonthlyStatisticsUseCase() }
+    factory { CalculateCategoryDetailStatisticsUseCase() }
+    factory { CalculateAssetHistoryUseCase() }
     factory { ExportBackupJsonUseCase(get(), get(), get(), get()) }
     factory { ExportTransactionsCsvUseCase(get(), get(), get(), get()) }
     factory { PreviewBackupImportUseCase(get(), get(), get(), get()) }
@@ -75,5 +83,7 @@ val appModule = module {
     viewModelOf(::CategoriesViewModel)
     viewModelOf(::BookmarksViewModel)
     viewModelOf(::BudgetsViewModel)
+    viewModelOf(::StatisticsViewModel)
+    viewModelOf(::AssetGrowthViewModel)
     viewModelOf(::SettingsViewModel)
 }

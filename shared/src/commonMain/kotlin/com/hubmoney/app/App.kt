@@ -53,10 +53,13 @@ import com.hubmoney.app.core.theme.HubMoneyTokens
 import com.hubmoney.app.core.theme.ThemeMode
 import com.hubmoney.app.core.theme.loadSavedThemeMode
 import com.hubmoney.app.core.theme.saveThemeMode
+import com.hubmoney.app.domain.model.CategoryType
 import com.hubmoney.app.domain.model.TransactionType
 import com.hubmoney.app.core.ui.LoadingScreen
 import com.hubmoney.app.presentation.accounts.AccountsScreen
 import com.hubmoney.app.presentation.accounts.AccountsViewModel
+import com.hubmoney.app.presentation.assets.AssetGrowthScreen
+import com.hubmoney.app.presentation.assets.AssetGrowthViewModel
 import com.hubmoney.app.presentation.auth.AuthEvent
 import com.hubmoney.app.presentation.auth.AuthViewModel
 import com.hubmoney.app.presentation.auth.BiometricLockScreen
@@ -75,6 +78,9 @@ import com.hubmoney.app.presentation.settings.DeleteDataScreen
 import com.hubmoney.app.presentation.settings.ExportImportScreen
 import com.hubmoney.app.presentation.settings.SettingsScreen
 import com.hubmoney.app.presentation.settings.SettingsViewModel
+import com.hubmoney.app.presentation.statistics.CategoryStatisticsDetailScreen
+import com.hubmoney.app.presentation.statistics.StatisticsScreen
+import com.hubmoney.app.presentation.statistics.StatisticsViewModel
 import com.hubmoney.app.presentation.transactions.TransactionFormScreen
 import com.hubmoney.app.presentation.transactions.TransactionListScreen
 import com.hubmoney.app.presentation.transactions.TransactionSearchScreen
@@ -287,6 +293,8 @@ private fun MainShell(
     val categoriesViewModel: CategoriesViewModel = koinViewModel()
     val bookmarksViewModel: BookmarksViewModel = koinViewModel()
     val budgetsViewModel: BudgetsViewModel = koinViewModel()
+    val statisticsViewModel: StatisticsViewModel = koinViewModel()
+    val assetGrowthViewModel: AssetGrowthViewModel = koinViewModel()
     val settingsViewModel: SettingsViewModel = koinViewModel()
     var hideBalance by rememberSaveable { mutableStateOf(false) }
 
@@ -391,7 +399,72 @@ private fun MainShell(
                         hideBalance = hideBalance,
                         onToggleHideBalance = { hideBalance = !hideBalance },
                         onOpenBudgets = { navController.navigate(Route.Budgets) },
+                        onOpenStatistics = { navController.navigate(Route.Statistics) },
+                        onOpenAssetGrowth = { navController.navigate(Route.AssetGrowth(null)) },
                         onOpenBookmarks = { navController.navigate(Route.Bookmarks) }
+                    )
+                }
+
+                composable<Route.AssetGrowth> { entry ->
+                    val route = entry.toRoute<Route.AssetGrowth>()
+                    LaunchedEffect(route.initialAccountId) {
+                        if (route.initialAccountId != null) {
+                            assetGrowthViewModel.selectAccount(route.initialAccountId)
+                        }
+                    }
+                    val state by assetGrowthViewModel.uiState.collectAsState()
+                    AssetGrowthScreen(
+                        uiState = state,
+                        hideBalance = hideBalance,
+                        onToggleHideBalance = { hideBalance = !hideBalance },
+                        onBack = { navController.popBackStack() },
+                        onSelectRange = assetGrowthViewModel::selectRange,
+                        onSelectAccount = assetGrowthViewModel::selectAccount
+                    )
+                }
+
+                composable<Route.Statistics> {
+                    val state by statisticsViewModel.uiState.collectAsState()
+                    StatisticsScreen(
+                        uiState = state,
+                        onBack = { navController.popBackStack() },
+                        onSelectType = statisticsViewModel::selectType,
+                        onSelectAccount = statisticsViewModel::selectAccount,
+                        onPreviousMonth = statisticsViewModel::previousMonth,
+                        onNextMonth = statisticsViewModel::nextMonth,
+                        onOpenCategoryDetail = { catId, type, year, month, accountId ->
+                            navController.navigate(
+                                Route.CategoryStatisticsDetail(
+                                    categoryId = catId,
+                                    type = type.name,
+                                    year = year,
+                                    month = month,
+                                    accountId = accountId
+                                )
+                            )
+                        }
+                    )
+                }
+
+                composable<Route.CategoryStatisticsDetail> { entry ->
+                    val route = entry.toRoute<Route.CategoryStatisticsDetail>()
+                    val state by statisticsViewModel.uiState.collectAsState()
+                    val catType = CategoryType.entries.firstOrNull { it.name == route.type } ?: CategoryType.EXPENSE
+                    val detail = statisticsViewModel.computeCategoryDetail(
+                        categoryId = route.categoryId,
+                        type = catType,
+                        year = route.year,
+                        month = route.month,
+                        accountId = route.accountId
+                    )
+                    // Depend on state.transactions so editing a transaction refreshes detail immediately
+                    CategoryStatisticsDetailScreen(
+                        detail = detail,
+                        accounts = state.accounts,
+                        categories = state.categories,
+                        subcategories = state.subcategories,
+                        onBack = { navController.popBackStack() },
+                        onEditTransaction = { id -> navController.navigate(Route.TransactionForm(id)) }
                     )
                 }
 
@@ -528,7 +601,8 @@ private fun MainShell(
                         onToggleAccountActive = accountsViewModel::toggleAccountActive,
                         onDeleteAccount = accountsViewModel::deleteAccount,
                         hideBalance = hideBalance,
-                        onToggleHideBalance = { hideBalance = !hideBalance }
+                        onToggleHideBalance = { hideBalance = !hideBalance },
+                        onOpenAssetGrowth = { navController.navigate(Route.AssetGrowth(null)) }
                     )
                 }
 

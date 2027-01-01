@@ -41,6 +41,15 @@ sealed interface Route {
     data object Statistics : Route
 
     @Serializable
+    data class CategoryStatisticsDetail(
+        val categoryId: String,
+        val type: String,
+        val year: Int,
+        val month: Int,
+        val accountId: String? = null
+    ) : Route
+
+    @Serializable
     data class AssetGrowth(val initialAccountId: String? = null) : Route
 
     @Serializable

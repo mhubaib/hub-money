@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -105,7 +106,8 @@ fun AccountsScreen(
     onToggleAccountActive: (Account) -> Unit,
     onDeleteAccount: (Account) -> Unit,
     hideBalance: Boolean = false,
-    onToggleHideBalance: () -> Unit = {}
+    onToggleHideBalance: () -> Unit = {},
+    onOpenAssetGrowth: (() -> Unit)? = null
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     var editingAccount by remember { mutableStateOf<Account?>(null) }
@@ -150,6 +152,26 @@ fun AccountsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (onOpenAssetGrowth != null) {
+                            Surface(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onOpenAssetGrowth),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(HubMoneyTokens.HairlineWidth, HubMoneyTheme.semantic.borderSubtle)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.ShowChart,
+                                        contentDescription = "Grafik perkembangan aset",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
                         Surface(
                             modifier = Modifier
                                 .size(36.dp)
