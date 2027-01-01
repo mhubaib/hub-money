@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -97,7 +98,8 @@ fun DashboardScreen(
     onOpenBudgets: (() -> Unit)? = null,
     onOpenStatistics: (() -> Unit)? = null,
     onOpenAssetGrowth: (() -> Unit)? = null,
-    onOpenBookmarks: () -> Unit = {}
+    onOpenBookmarks: () -> Unit = {},
+    onOpenCalendar: () -> Unit = {}
 ) {
     val semantic = HubMoneyTheme.semantic
     val snackbarHostState = remember { SnackbarHostState() }
@@ -181,7 +183,7 @@ fun DashboardScreen(
                 // Quick Actions Grid (2 x 4)
                 item {
                     QuickActionsRow(
-                        onAdd = onAddTransaction,
+                        onCalendar = onOpenCalendar,
                         onTransfer = onQuickTransfer,
                         onHistory = onOpenTransactions,
                         onAccounts = onOpenAccounts,
@@ -599,7 +601,7 @@ private fun HeroFlowMetric(
 
 @Composable
 private fun QuickActionsRow(
-    onAdd: () -> Unit,
+    onCalendar: () -> Unit,
     onTransfer: () -> Unit,
     onHistory: () -> Unit,
     onAccounts: () -> Unit,
@@ -618,16 +620,15 @@ private fun QuickActionsRow(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             QuickActionButton(
-                label = "Catat",
-                icon = Icons.Rounded.Add,
-                isPrimary = true,
-                onClick = onAdd,
-                modifier = Modifier.weight(1f)
-            )
-            QuickActionButton(
                 label = "Transfer",
                 icon = Icons.Rounded.SwapHoriz,
                 onClick = onTransfer,
+                modifier = Modifier.weight(1f)
+            )
+            QuickActionButton(
+                label = "Calendar",
+                icon = Icons.Rounded.CalendarMonth,
+                onClick = onCalendar,
                 modifier = Modifier.weight(1f)
             )
             QuickActionButton(

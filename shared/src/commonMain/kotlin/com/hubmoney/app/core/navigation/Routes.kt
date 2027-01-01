@@ -25,8 +25,12 @@ sealed interface Route {
     data class TransactionForm(
         val transactionId: String? = null,
         val initialType: String? = null,
-        val bookmarkId: String? = null
+        val bookmarkId: String? = null,
+        val initialDateEpochMs: Long? = null
     ) : Route
+
+    @Serializable
+    data object Calendar : Route
 
     @Serializable
     data object Accounts : Route

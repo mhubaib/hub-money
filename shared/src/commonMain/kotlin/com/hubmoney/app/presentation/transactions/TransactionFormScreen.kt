@@ -129,7 +129,8 @@ fun TransactionFormScreen(
         note: String
     ) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
     onBookmarkUsed: (String) -> Unit = {},
-    bookmarkMessages: SharedFlow<String>? = null
+    bookmarkMessages: SharedFlow<String>? = null,
+    initialDateEpochMs: Long? = null
 ) {
     val semantic = HubMoneyTheme.semantic
     val snackbarHostState = remember { SnackbarHostState() }
@@ -169,8 +170,8 @@ fun TransactionFormScreen(
     var note by remember(existing, initialBookmark) {
         mutableStateOf(existing?.note ?: initialBookmark?.note.orEmpty())
     }
-    var occurredAtEpochMs by remember(existing) {
-        mutableStateOf(existing?.occurredAtEpochMs ?: currentEpochMs())
+    var occurredAtEpochMs by remember(existing, initialDateEpochMs) {
+        mutableStateOf(existing?.occurredAtEpochMs ?: initialDateEpochMs ?: currentEpochMs())
     }
 
     var activeSheet by remember { mutableStateOf<ActivePickerSheet?>(null) }

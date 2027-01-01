@@ -19,6 +19,7 @@ import com.hubmoney.app.domain.repository.TransactionRepository
 import com.hubmoney.app.domain.usecase.CalculateAssetHistoryUseCase
 import com.hubmoney.app.domain.usecase.CalculateBudgetProgressUseCase
 import com.hubmoney.app.domain.usecase.CalculateCategoryDetailStatisticsUseCase
+import com.hubmoney.app.domain.usecase.CalculateMonthCalendarUseCase
 import com.hubmoney.app.domain.usecase.CalculateMonthlyStatisticsUseCase
 import com.hubmoney.app.domain.usecase.CalculateMonthlySummaryUseCase
 import com.hubmoney.app.domain.usecase.ClearAllDataUseCase
@@ -36,6 +37,7 @@ import com.hubmoney.app.presentation.assets.AssetGrowthViewModel
 import com.hubmoney.app.presentation.auth.AuthViewModel
 import com.hubmoney.app.presentation.bookmarks.BookmarksViewModel
 import com.hubmoney.app.presentation.budgets.BudgetsViewModel
+import com.hubmoney.app.presentation.calendar.CalendarViewModel
 import com.hubmoney.app.presentation.categories.CategoriesViewModel
 import com.hubmoney.app.presentation.dashboard.DashboardViewModel
 import com.hubmoney.app.presentation.settings.SettingsViewModel
@@ -67,6 +69,7 @@ val appModule = module {
     factory { CalculateMonthlyStatisticsUseCase() }
     factory { CalculateCategoryDetailStatisticsUseCase() }
     factory { CalculateAssetHistoryUseCase() }
+    factory { CalculateMonthCalendarUseCase() }
     factory { ExportBackupJsonUseCase(get(), get(), get(), get()) }
     factory { ExportTransactionsCsvUseCase(get(), get(), get(), get()) }
     factory { PreviewBackupImportUseCase(get(), get(), get(), get()) }
@@ -85,5 +88,6 @@ val appModule = module {
     viewModelOf(::BudgetsViewModel)
     viewModelOf(::StatisticsViewModel)
     viewModelOf(::AssetGrowthViewModel)
+    viewModelOf(::CalendarViewModel)
     viewModelOf(::SettingsViewModel)
 }

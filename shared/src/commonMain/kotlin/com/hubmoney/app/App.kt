@@ -70,6 +70,8 @@ import com.hubmoney.app.presentation.bookmarks.BookmarksScreen
 import com.hubmoney.app.presentation.bookmarks.BookmarksViewModel
 import com.hubmoney.app.presentation.budgets.BudgetsScreen
 import com.hubmoney.app.presentation.budgets.BudgetsViewModel
+import com.hubmoney.app.presentation.calendar.CalendarScreen
+import com.hubmoney.app.presentation.calendar.CalendarViewModel
 import com.hubmoney.app.presentation.categories.CategoriesScreen
 import com.hubmoney.app.presentation.categories.CategoriesViewModel
 import com.hubmoney.app.presentation.dashboard.DashboardScreen
@@ -295,6 +297,7 @@ private fun MainShell(
     val budgetsViewModel: BudgetsViewModel = koinViewModel()
     val statisticsViewModel: StatisticsViewModel = koinViewModel()
     val assetGrowthViewModel: AssetGrowthViewModel = koinViewModel()
+    val calendarViewModel: CalendarViewModel = koinViewModel()
     val settingsViewModel: SettingsViewModel = koinViewModel()
     var hideBalance by rememberSaveable { mutableStateOf(false) }
 
@@ -401,7 +404,29 @@ private fun MainShell(
                         onOpenBudgets = { navController.navigate(Route.Budgets) },
                         onOpenStatistics = { navController.navigate(Route.Statistics) },
                         onOpenAssetGrowth = { navController.navigate(Route.AssetGrowth(null)) },
-                        onOpenBookmarks = { navController.navigate(Route.Bookmarks) }
+                        onOpenBookmarks = { navController.navigate(Route.Bookmarks) },
+                        onOpenCalendar = { navController.navigate(Route.Calendar) }
+                    )
+                }
+
+                composable<Route.Calendar> {
+                    val state by calendarViewModel.uiState.collectAsState()
+                    CalendarScreen(
+                        uiState = state,
+                        onBack = { navController.popBackStack() },
+                        onPreviousMonth = calendarViewModel::previousMonth,
+                        onNextMonth = calendarViewModel::nextMonth,
+                        onSelectDate = calendarViewModel::selectDate,
+                        onJumpToToday = calendarViewModel::jumpToToday,
+                        onAddTransactionOnDate = { dateEpochMs ->
+                            navController.navigate(
+                                Route.TransactionForm(
+                                    transactionId = null,
+                                    initialDateEpochMs = dateEpochMs
+                                )
+                            )
+                        },
+                        onEditTransaction = { id -> navController.navigate(Route.TransactionForm(id)) }
                     )
                 }
 
@@ -587,7 +612,8 @@ private fun MainShell(
                             )
                         },
                         onBookmarkUsed = bookmarksViewModel::markUsed,
-                        bookmarkMessages = bookmarksViewModel.messages
+                        bookmarkMessages = bookmarksViewModel.messages,
+                        initialDateEpochMs = route.initialDateEpochMs
                     )
                 }
 

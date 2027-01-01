@@ -28,9 +28,11 @@ import com.hubmoney.app.domain.usecase.BalanceCalculator
 import com.hubmoney.app.domain.usecase.CalculateAssetHistoryUseCase
 import com.hubmoney.app.domain.usecase.CalculateBudgetProgressUseCase
 import com.hubmoney.app.domain.usecase.CalculateCategoryDetailStatisticsUseCase
+import com.hubmoney.app.domain.usecase.CalculateMonthCalendarUseCase
 import com.hubmoney.app.domain.usecase.CalculateMonthlyStatisticsUseCase
 import com.hubmoney.app.domain.usecase.CalculateMonthlySummaryUseCase
 import com.hubmoney.app.domain.usecase.TRANSFER_FEE_CATEGORY_ID
+import com.hubmoney.app.domain.usecase.buildCalendarCells
 import com.hubmoney.app.domain.usecase.CategoryFilterHelper
 import com.hubmoney.app.domain.usecase.ClearAllDataUseCase
 import com.hubmoney.app.domain.usecase.ClearAllTransactionsUseCase
@@ -628,6 +630,41 @@ class HubMoneyDomainTest {
         assertEquals(recalc[bank.id], bankHistory.endBalanceMinor)
         assertEquals(1_000_000L, bankHistory.startBalanceMinor)
         assertEquals(2_000_000L - 302_500L, bankHistory.changeMinor)
+    }
+
+    @Test
+    fun calendarUseCases_alignsWeekdayPaddingAndAggregatesDailyTotals() {
+        // Jan 1, 2027 is Friday (ordinal 4 in Mon=0..Sun=6)
+        val monFirst = buildCalendarCells(2027, 1, startOnMonday = true)
+        assertEquals(0, monFirst.size % 7)
+        assertEquals(4, monFirst.indexOfFirst { it != null })
+        assertEquals(31, monFirst.count { it != null })
+
+        val tz = TimeZone.UTC
+        val d10 = LocalDateTime(2027, 1, 10, 9, 0).toInstant(tz).toEpochMilliseconds()
+        val d12 = LocalDateTime(2027, 1, 12, 15, 0).toInstant(tz).toEpochMilliseconds()
+
+        val txs = listOf(
+            Transaction("t1", TransactionType.INCOME, 500_000L, accountId = bank.id, categoryId = salaryCat.id, occurredAtEpochMs = d10),
+            Transaction("t2", TransactionType.EXPENSE, 75_000L, accountId = cash.id, categoryId = foodCat.id, occurredAtEpochMs = d10),
+            Transaction("t3", TransactionType.TRANSFER, 200_000L, feeMinor = 2_500L, accountId = bank.id, toAccountId = cash.id, occurredAtEpochMs = d10),
+            Transaction("t4", TransactionType.TRANSFER, 100_000L, feeMinor = 0L, accountId = bank.id, toAccountId = cash.id, occurredAtEpochMs = d12)
+        )
+
+        val summary = CalculateMonthCalendarUseCase()(2027, 1, txs, tz)
+        assertEquals(500_000L, summary.totalIncomeMinor)
+        assertEquals(77_500L, summary.totalExpenseMinor) // 75k expense + 2.5k transfer fee
+        assertEquals(422_500L, summary.netMinor)
+
+        val day10 = summary.days[kotlinx.datetime.LocalDate(2027, 1, 10)]!!
+        assertEquals(500_000L, day10.incomeMinor)
+        assertEquals(77_500L, day10.expenseMinor)
+        assertEquals(3, day10.transactions.size)
+
+        val day12 = summary.days[kotlinx.datetime.LocalDate(2027, 1, 12)]!!
+        assertTrue(day12.hasTransferOnly)
+        assertEquals(0L, day12.incomeMinor)
+        assertEquals(0L, day12.expenseMinor)
     }
 
     private class FakeAccountRepository(val accounts: MutableList<Account>) : AccountRepository {
