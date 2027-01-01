@@ -2,6 +2,7 @@ package com.hubmoney.app.domain.repository
 
 import com.hubmoney.app.core.util.AppResult
 import com.hubmoney.app.domain.model.Account
+import com.hubmoney.app.domain.model.Budget
 import com.hubmoney.app.domain.model.Category
 import com.hubmoney.app.domain.model.DeleteAllDataResult
 import com.hubmoney.app.domain.model.ImportMode
@@ -87,4 +88,10 @@ interface BookmarkRepository {
     suspend fun upsertBookmark(uid: String, bookmark: TransactionBookmark): AppResult<Unit>
     suspend fun incrementUsage(uid: String, bookmarkId: String, usedAtEpochMs: Long): AppResult<Unit>
     suspend fun deleteBookmark(uid: String, bookmarkId: String): AppResult<Unit>
+}
+
+interface BudgetRepository {
+    fun observeBudgets(uid: String): Flow<List<Budget>>
+    suspend fun upsertBudget(uid: String, budget: Budget): AppResult<Unit>
+    suspend fun deleteBudget(uid: String, budgetId: String): AppResult<Unit>
 }

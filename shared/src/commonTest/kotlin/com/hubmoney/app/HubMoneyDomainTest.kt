@@ -9,6 +9,8 @@ import com.hubmoney.app.data.codec.JsonBackupCodec
 import com.hubmoney.app.domain.model.Account
 import com.hubmoney.app.domain.model.AccountType
 import com.hubmoney.app.domain.model.BackupPayload
+import com.hubmoney.app.domain.model.Budget
+import com.hubmoney.app.domain.model.BudgetStatus
 import com.hubmoney.app.domain.model.Category
 import com.hubmoney.app.domain.model.CategoryType
 import com.hubmoney.app.domain.model.DeleteAllDataResult
@@ -22,6 +24,7 @@ import com.hubmoney.app.domain.repository.AccountRepository
 import com.hubmoney.app.domain.repository.CategoryRepository
 import com.hubmoney.app.domain.repository.TransactionRepository
 import com.hubmoney.app.domain.usecase.BalanceCalculator
+import com.hubmoney.app.domain.usecase.CalculateBudgetProgressUseCase
 import com.hubmoney.app.domain.usecase.CalculateMonthlySummaryUseCase
 import com.hubmoney.app.domain.usecase.CategoryFilterHelper
 import com.hubmoney.app.domain.usecase.ClearAllDataUseCase
@@ -469,6 +472,41 @@ class HubMoneyDomainTest {
             TransactionBookmark("b4", "Alpha", TransactionType.INCOME, 500_000L, accountId = bank.id, useCount = 0, updatedAtEpochMs = 10L)
         )
         assertEquals(listOf("b3", "b2", "b4", "b1"), sortBookmarks(list).map { it.id })
+    }
+
+    @Test
+    fun calculateBudgetProgress_handlesRecurringOverrideStatusesAndTransferFee() {
+        val tz = TimeZone.UTC
+        val dec10 = LocalDateTime(2026, 12, 10, 12, 0).toInstant(tz).toEpochMilliseconds()
+        val jan5 = LocalDateTime(2027, 1, 5, 9, 0).toInstant(tz).toEpochMilliseconds()
+
+        val budgets = listOf(
+            // Recurring overall budget created in Dec 2026
+            Budget("b_overall_rec", categoryId = null, limitMinor = 1_000_000L, year = 2026, month = 12, isRecurring = true, alertThresholdPercent = 80),
+            // Recurring food budget created in Dec 2026
+            Budget("b_food_rec", categoryId = foodCat.id, limitMinor = 500_000L, year = 2026, month = 12, isRecurring = true, alertThresholdPercent = 80),
+            // Specific override for food in Jan 2027
+            Budget("b_food_jan", categoryId = foodCat.id, limitMinor = 300_000L, year = 2027, month = 1, isRecurring = false, alertThresholdPercent = 80)
+        )
+        val txs = listOf(
+            Transaction("t1", TransactionType.EXPENSE, 350_000L, accountId = cash.id, categoryId = foodCat.id, occurredAtEpochMs = jan5),
+            Transaction("t2", TransactionType.TRANSFER, 200_000L, feeMinor = 50_000L, accountId = bank.id, toAccountId = cash.id, occurredAtEpochMs = jan5),
+            Transaction("t3", TransactionType.EXPENSE, 900_000L, accountId = cash.id, categoryId = foodCat.id, occurredAtEpochMs = dec10)
+        )
+
+        val overview = CalculateBudgetProgressUseCase()(2027, 1, budgets, txs, listOf(foodCat), tz)
+        // Overall budget inherits from Dec 2026 and counts transfer fee as outflow (350k + 50k = 400k)
+        assertEquals(400_000L, overview.overallBudget?.spentMinor)
+        assertEquals(600_000L, overview.overallBudget?.remainingMinor)
+        assertEquals(BudgetStatus.SAFE, overview.overallBudget?.status)
+
+        // Category budget uses Jan 2027 override (300k limit vs 350k spent -> EXCEEDED)
+        assertEquals(1, overview.categoryBudgets.size)
+        val foodProgress = overview.categoryBudgets.first()
+        assertEquals("b_food_jan", foodProgress.budget.id)
+        assertEquals(350_000L, foodProgress.spentMinor)
+        assertEquals(-50_000L, foodProgress.remainingMinor)
+        assertEquals(BudgetStatus.EXCEEDED, foodProgress.status)
     }
 
     private class FakeAccountRepository(val accounts: MutableList<Account>) : AccountRepository {

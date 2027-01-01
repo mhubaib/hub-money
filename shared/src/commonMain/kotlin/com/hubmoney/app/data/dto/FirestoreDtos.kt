@@ -2,6 +2,7 @@ package com.hubmoney.app.data.dto
 
 import com.hubmoney.app.domain.model.Account
 import com.hubmoney.app.domain.model.AccountType
+import com.hubmoney.app.domain.model.Budget
 import com.hubmoney.app.domain.model.CURRENT_SCHEMA_VERSION
 import com.hubmoney.app.domain.model.Category
 import com.hubmoney.app.domain.model.CategoryType
@@ -255,6 +256,41 @@ fun TransactionBookmark.toDto() = TransactionBookmarkDto(
     note = note,
     useCount = useCount,
     lastUsedAtEpochMs = lastUsedAtEpochMs,
+    createdAtEpochMs = createdAtEpochMs,
+    updatedAtEpochMs = updatedAtEpochMs
+)
+
+@Serializable
+data class BudgetDto(
+    val categoryId: String? = null,
+    val limitMinor: Long = 0L,
+    val year: Int = 2026,
+    val month: Int = 1,
+    val isRecurring: Boolean = true,
+    val alertThresholdPercent: Int = 80,
+    val createdAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L
+)
+
+fun BudgetDto.toDomain(id: String) = Budget(
+    id = id,
+    categoryId = categoryId,
+    limitMinor = limitMinor,
+    year = year,
+    month = month,
+    isRecurring = isRecurring,
+    alertThresholdPercent = alertThresholdPercent,
+    createdAtEpochMs = createdAtEpochMs,
+    updatedAtEpochMs = updatedAtEpochMs
+)
+
+fun Budget.toDto() = BudgetDto(
+    categoryId = categoryId,
+    limitMinor = limitMinor,
+    year = year,
+    month = month,
+    isRecurring = isRecurring,
+    alertThresholdPercent = alertThresholdPercent,
     createdAtEpochMs = createdAtEpochMs,
     updatedAtEpochMs = updatedAtEpochMs
 )

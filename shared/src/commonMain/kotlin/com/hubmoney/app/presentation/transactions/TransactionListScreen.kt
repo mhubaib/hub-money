@@ -399,7 +399,7 @@ private fun calculateDailyNet(transactions: List<Transaction>): Long =
     }
 
 @Composable
-private fun MonthSwitcherPill(
+internal fun MonthSwitcherPill(
     label: String,
     onPrevious: () -> Unit,
     onNext: () -> Unit,

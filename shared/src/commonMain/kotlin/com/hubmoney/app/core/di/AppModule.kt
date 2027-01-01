@@ -5,15 +5,18 @@ import com.hubmoney.app.data.codec.JsonBackupCodec
 import com.hubmoney.app.data.repository.FirebaseAuthRepository
 import com.hubmoney.app.data.repository.FirestoreAccountRepository
 import com.hubmoney.app.data.repository.FirestoreBookmarkRepository
+import com.hubmoney.app.data.repository.FirestoreBudgetRepository
 import com.hubmoney.app.data.repository.FirestoreCategoryRepository
 import com.hubmoney.app.data.repository.FirestoreTransactionRepository
 import com.hubmoney.app.data.repository.KmpNotifierNotificationRepository
 import com.hubmoney.app.domain.repository.AccountRepository
 import com.hubmoney.app.domain.repository.AuthRepository
 import com.hubmoney.app.domain.repository.BookmarkRepository
+import com.hubmoney.app.domain.repository.BudgetRepository
 import com.hubmoney.app.domain.repository.CategoryRepository
 import com.hubmoney.app.domain.repository.NotificationRepository
 import com.hubmoney.app.domain.repository.TransactionRepository
+import com.hubmoney.app.domain.usecase.CalculateBudgetProgressUseCase
 import com.hubmoney.app.domain.usecase.CalculateMonthlySummaryUseCase
 import com.hubmoney.app.domain.usecase.ClearAllDataUseCase
 import com.hubmoney.app.domain.usecase.ClearAllTransactionsUseCase
@@ -28,6 +31,7 @@ import com.hubmoney.app.domain.usecase.SaveTransactionUseCase
 import com.hubmoney.app.presentation.accounts.AccountsViewModel
 import com.hubmoney.app.presentation.auth.AuthViewModel
 import com.hubmoney.app.presentation.bookmarks.BookmarksViewModel
+import com.hubmoney.app.presentation.budgets.BudgetsViewModel
 import com.hubmoney.app.presentation.categories.CategoriesViewModel
 import com.hubmoney.app.presentation.dashboard.DashboardViewModel
 import com.hubmoney.app.presentation.settings.SettingsViewModel
@@ -46,6 +50,7 @@ val appModule = module {
     single<CategoryRepository> { FirestoreCategoryRepository() }
     single<TransactionRepository> { FirestoreTransactionRepository() }
     single<BookmarkRepository> { FirestoreBookmarkRepository() }
+    single<BudgetRepository> { FirestoreBudgetRepository() }
     single<NotificationRepository> { KmpNotifierNotificationRepository() }
 
     // UseCases
@@ -53,6 +58,7 @@ val appModule = module {
     factory { DeleteTransactionUseCase(get()) }
     factory { RecalculateAccountBalancesUseCase(get(), get()) }
     factory { CalculateMonthlySummaryUseCase() }
+    factory { CalculateBudgetProgressUseCase() }
     factory { ExportBackupJsonUseCase(get(), get(), get(), get()) }
     factory { ExportTransactionsCsvUseCase(get(), get(), get(), get()) }
     factory { PreviewBackupImportUseCase(get(), get(), get(), get()) }
@@ -68,5 +74,6 @@ val appModule = module {
     viewModelOf(::AccountsViewModel)
     viewModelOf(::CategoriesViewModel)
     viewModelOf(::BookmarksViewModel)
+    viewModelOf(::BudgetsViewModel)
     viewModelOf(::SettingsViewModel)
 }

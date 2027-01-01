@@ -148,4 +148,33 @@ data class TransactionBookmark(
     val updatedAtEpochMs: Long = 0L
 )
 
+@Serializable
+data class Budget(
+    val id: String,
+    /** null = Total Anggaran Bulanan; non-null = kategori EXPENSE tertentu */
+    val categoryId: String? = null,
+    val limitMinor: Long,
+    val year: Int,
+    val month: Int,
+    val isRecurring: Boolean = true,
+    val alertThresholdPercent: Int = 80,
+    val createdAtEpochMs: Long = 0L,
+    val updatedAtEpochMs: Long = 0L
+)
+
+enum class BudgetStatus(val label: String) {
+    SAFE("Aman"),
+    WARNING("Hampir habis"),
+    EXCEEDED("Melebihi")
+}
+
+data class BudgetProgress(
+    val budget: Budget,
+    val category: Category? = null,
+    val spentMinor: Long,
+    val remainingMinor: Long,
+    val ratio: Float,
+    val status: BudgetStatus
+)
+
 const val CURRENT_SCHEMA_VERSION = 1

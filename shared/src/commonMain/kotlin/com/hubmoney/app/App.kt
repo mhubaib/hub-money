@@ -65,6 +65,8 @@ import com.hubmoney.app.presentation.auth.LoginScreen
 import com.hubmoney.app.presentation.auth.RegisterScreen
 import com.hubmoney.app.presentation.bookmarks.BookmarksScreen
 import com.hubmoney.app.presentation.bookmarks.BookmarksViewModel
+import com.hubmoney.app.presentation.budgets.BudgetsScreen
+import com.hubmoney.app.presentation.budgets.BudgetsViewModel
 import com.hubmoney.app.presentation.categories.CategoriesScreen
 import com.hubmoney.app.presentation.categories.CategoriesViewModel
 import com.hubmoney.app.presentation.dashboard.DashboardScreen
@@ -284,6 +286,7 @@ private fun MainShell(
     val accountsViewModel: AccountsViewModel = koinViewModel()
     val categoriesViewModel: CategoriesViewModel = koinViewModel()
     val bookmarksViewModel: BookmarksViewModel = koinViewModel()
+    val budgetsViewModel: BudgetsViewModel = koinViewModel()
     val settingsViewModel: SettingsViewModel = koinViewModel()
     var hideBalance by rememberSaveable { mutableStateOf(false) }
 
@@ -387,7 +390,21 @@ private fun MainShell(
                         onEditTransaction = { id -> navController.navigate(Route.TransactionForm(id)) },
                         hideBalance = hideBalance,
                         onToggleHideBalance = { hideBalance = !hideBalance },
+                        onOpenBudgets = { navController.navigate(Route.Budgets) },
                         onOpenBookmarks = { navController.navigate(Route.Bookmarks) }
+                    )
+                }
+
+                composable<Route.Budgets> {
+                    val state by budgetsViewModel.uiState.collectAsState()
+                    BudgetsScreen(
+                        uiState = state,
+                        messages = budgetsViewModel.messages,
+                        onBack = { navController.popBackStack() },
+                        onPreviousMonth = budgetsViewModel::previousMonth,
+                        onNextMonth = budgetsViewModel::nextMonth,
+                        onSaveBudget = budgetsViewModel::saveBudget,
+                        onDeleteBudget = budgetsViewModel::deleteBudget
                     )
                 }
 
