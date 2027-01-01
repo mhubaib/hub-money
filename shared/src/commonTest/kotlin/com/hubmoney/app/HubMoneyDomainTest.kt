@@ -33,6 +33,7 @@ import com.hubmoney.app.domain.usecase.CalculateMonthlyStatisticsUseCase
 import com.hubmoney.app.domain.usecase.CalculateMonthlySummaryUseCase
 import com.hubmoney.app.domain.usecase.TRANSFER_FEE_CATEGORY_ID
 import com.hubmoney.app.domain.usecase.buildCalendarCells
+import com.hubmoney.app.domain.usecase.evaluateBudgetAlerts
 import com.hubmoney.app.domain.usecase.CategoryFilterHelper
 import com.hubmoney.app.domain.usecase.ClearAllDataUseCase
 import com.hubmoney.app.domain.usecase.ClearAllTransactionsUseCase
@@ -665,6 +666,47 @@ class HubMoneyDomainTest {
         assertTrue(day12.hasTransferOnly)
         assertEquals(0L, day12.incomeMinor)
         assertEquals(0L, day12.expenseMinor)
+    }
+
+    @Test
+    fun budgetAccumulationAndAlerts_computeTotalsAndDeduplicate() {
+        val tz = TimeZone.UTC
+        val jan = LocalDateTime(2027, 1, 10, 12, 0).toInstant(tz).toEpochMilliseconds()
+        val transportCat = Category("cat_trans", "Transport", CategoryType.EXPENSE)
+
+        val budgets = listOf(
+            Budget("b_food", categoryId = foodCat.id, limitMinor = 500_000L, year = 2027, month = 1, isRecurring = true, alertThresholdPercent = 80),
+            Budget("b_trans", categoryId = transportCat.id, limitMinor = 300_000L, year = 2027, month = 1, isRecurring = true, alertThresholdPercent = 80)
+        )
+        val txs = listOf(
+            Transaction("t1", TransactionType.EXPENSE, 420_000L, accountId = cash.id, categoryId = foodCat.id, occurredAtEpochMs = jan), // 84% WARNING
+            Transaction("t2", TransactionType.EXPENSE, 100_000L, accountId = cash.id, categoryId = transportCat.id, occurredAtEpochMs = jan), // 33% SAFE
+            Transaction("t3", TransactionType.TRANSFER, 200_000L, feeMinor = 5_000L, accountId = bank.id, toAccountId = cash.id, occurredAtEpochMs = jan)
+        )
+
+        val overview = CalculateBudgetProgressUseCase()(2027, 1, budgets, txs, listOf(foodCat, transportCat), tz)
+        // Overall not set -> accumulated across 2 category budgets
+        assertEquals(800_000L, overview.accumulatedLimitMinor)
+        assertEquals(520_000L, overview.accumulatedSpentMinor)
+        assertEquals(280_000L, overview.accumulatedRemainingMinor)
+        assertEquals(525_000L, overview.totalOutflowMinor) // includes 5k transfer fee
+        assertEquals(BudgetStatus.SAFE, overview.accumulatedStatus)
+
+        // First trigger emits WARNING for b_food
+        val firstAlerts = evaluateBudgetAlerts(overview, 2027, 1, foodCat.id, emptySet())
+        assertEquals(1, firstAlerts.size)
+        assertTrue(firstAlerts.first().title.contains("hampir habis"))
+
+        // Subsequent trigger with same key is skipped (no spam)
+        val secondAlerts = evaluateBudgetAlerts(overview, 2027, 1, foodCat.id, setOf(firstAlerts.first().key))
+        assertTrue(secondAlerts.isEmpty())
+
+        // Crossing 100% triggers new EXCEEDED alert
+        val exceededTxs = txs + Transaction("t4", TransactionType.EXPENSE, 100_000L, accountId = cash.id, categoryId = foodCat.id, occurredAtEpochMs = jan)
+        val exceededOverview = CalculateBudgetProgressUseCase()(2027, 1, budgets, exceededTxs, listOf(foodCat, transportCat), tz)
+        val exceededAlerts = evaluateBudgetAlerts(exceededOverview, 2027, 1, foodCat.id, setOf(firstAlerts.first().key))
+        assertEquals(1, exceededAlerts.size)
+        assertTrue(exceededAlerts.first().title.contains("terlewati"))
     }
 
     private class FakeAccountRepository(val accounts: MutableList<Account>) : AccountRepository {

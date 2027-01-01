@@ -2,9 +2,13 @@ package com.hubmoney.app.presentation.transactions
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hubmoney.app.core.notifications.loadBudgetAlertsEnabled
+import com.hubmoney.app.core.notifications.loadSentBudgetAlertKeys
+import com.hubmoney.app.core.notifications.markBudgetAlertSent
 import com.hubmoney.app.core.util.AppResult
 import com.hubmoney.app.core.util.DateTimeFormatter
 import com.hubmoney.app.domain.model.Account
+import com.hubmoney.app.domain.model.Budget
 import com.hubmoney.app.domain.model.Category
 import com.hubmoney.app.domain.model.MonthlySummary
 import com.hubmoney.app.domain.model.Subcategory
@@ -13,11 +17,16 @@ import com.hubmoney.app.domain.model.TransactionFilter
 import com.hubmoney.app.domain.model.TransactionType
 import com.hubmoney.app.domain.repository.AccountRepository
 import com.hubmoney.app.domain.repository.AuthRepository
+import com.hubmoney.app.domain.repository.BudgetRepository
 import com.hubmoney.app.domain.repository.CategoryRepository
 import com.hubmoney.app.domain.repository.TransactionRepository
+import com.hubmoney.app.domain.usecase.CalculateBudgetProgressUseCase
 import com.hubmoney.app.domain.usecase.CalculateMonthlySummaryUseCase
 import com.hubmoney.app.domain.usecase.DeleteTransactionUseCase
 import com.hubmoney.app.domain.usecase.SaveTransactionUseCase
+import com.hubmoney.app.domain.usecase.evaluateBudgetAlerts
+import com.mmk.kmpnotifier.KMPNotifier
+import com.mmk.kmpnotifier.local.localNotifier
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +34,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -138,7 +148,8 @@ private data class ReferenceBundle(
     val accounts: List<Account>,
     val categories: List<Category>,
     val subcategories: List<Subcategory>,
-    val transactions: List<Transaction>
+    val transactions: List<Transaction>,
+    val budgets: List<Budget>
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -147,9 +158,11 @@ class TransactionsViewModel(
     private val accountRepository: AccountRepository,
     private val categoryRepository: CategoryRepository,
     private val transactionRepository: TransactionRepository,
+    private val budgetRepository: BudgetRepository,
     private val saveTransactionUseCase: SaveTransactionUseCase,
     private val deleteTransactionUseCase: DeleteTransactionUseCase,
-    private val calculateMonthlySummary: CalculateMonthlySummaryUseCase
+    private val calculateMonthlySummary: CalculateMonthlySummaryUseCase,
+    private val calculateBudgetProgress: CalculateBudgetProgressUseCase
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TransactionsUiState())
@@ -159,6 +172,7 @@ class TransactionsViewModel(
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     private var currentUid: String? = null
+    private var latestBudgets: List<Budget> = emptyList()
 
     init {
         viewModelScope.launch {
@@ -166,19 +180,21 @@ class TransactionsViewModel(
                 .flatMapLatest { user ->
                     currentUid = user?.uid
                     if (user == null) {
-                        flowOf(ReferenceBundle(emptyList(), emptyList(), emptyList(), emptyList()))
+                        flowOf(ReferenceBundle(emptyList(), emptyList(), emptyList(), emptyList(), emptyList()))
                     } else {
                         combine(
                             accountRepository.observeAccounts(user.uid),
                             categoryRepository.observeCategories(user.uid),
                             categoryRepository.observeSubcategories(user.uid),
-                            transactionRepository.observeTransactions(user.uid)
-                        ) { accounts, categories, subcategories, transactions ->
-                            ReferenceBundle(accounts, categories, subcategories, transactions)
+                            transactionRepository.observeTransactions(user.uid),
+                            budgetRepository.observeBudgets(user.uid).catch { emit(emptyList()) }
+                        ) { accounts, categories, subcategories, transactions, budgets ->
+                            ReferenceBundle(accounts, categories, subcategories, transactions, budgets)
                         }
                     }
                 }
                 .collect { bundle ->
+                    latestBudgets = bundle.budgets
                     _uiState.update { state ->
                         val recalculated = recompute(
                             state.copy(
@@ -271,12 +287,57 @@ class TransactionsViewModel(
             )
             when (result) {
                 is AppResult.Success -> {
+                    checkAndNotifyBudgetAlerts(result.data, previous)
                     _messages.emit(if (previous == null) "Transaksi disimpan." else "Transaksi diperbarui.")
                     onSaved()
                 }
                 is AppResult.Error -> _messages.emit(result.message)
             }
             _uiState.update { it.copy(isSaving = false) }
+        }
+    }
+
+    private fun checkAndNotifyBudgetAlerts(savedTx: Transaction, previous: Transaction?) {
+        if (!loadBudgetAlertsEnabled()) return
+        if (latestBudgets.isEmpty()) return
+        val affectsOutflow = savedTx.type == TransactionType.EXPENSE ||
+            (savedTx.type == TransactionType.TRANSFER && savedTx.feeMinor > 0L)
+        if (!affectsOutflow) return
+
+        val state = _uiState.value
+        val updatedTxs = if (previous == null) {
+            state.allTransactions.filterNot { it.id == savedTx.id } + savedTx
+        } else {
+            state.allTransactions.map { if (it.id == savedTx.id) savedTx else it }
+        }
+        val dt = DateTimeFormatter.toLocalDateTime(savedTx.occurredAtEpochMs)
+        val targetYear = dt.year
+        val targetMonth = dt.month.ordinal + 1
+
+        val overview = calculateBudgetProgress(
+            year = targetYear,
+            month = targetMonth,
+            budgets = latestBudgets,
+            transactions = updatedTxs,
+            categories = state.categories
+        )
+        val sentKeys = loadSentBudgetAlertKeys()
+        val newAlerts = evaluateBudgetAlerts(
+            overview = overview,
+            year = targetYear,
+            month = targetMonth,
+            affectedCategoryId = if (savedTx.type == TransactionType.EXPENSE) savedTx.categoryId else null,
+            alreadySentKeys = sentKeys
+        )
+        for (alert in newAlerts) {
+            markBudgetAlertSent(alert.key)
+            runCatching {
+                KMPNotifier.localNotifier.notify(
+                    id = alert.notificationId,
+                    title = alert.title,
+                    body = alert.body
+                )
+            }
         }
     }
 

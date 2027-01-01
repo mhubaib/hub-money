@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.ImportExport
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
@@ -91,6 +92,8 @@ fun SettingsScreen(
     onRecalculateBalances: () -> Unit,
     onSyncFcmToken: () -> Unit,
     onUpdateDailyReminder: (enabled: Boolean, hour: Int, minute: Int) -> Unit,
+    budgetAlertsEnabled: Boolean = true,
+    onBudgetAlertsChanged: (Boolean) -> Unit = {},
     onSignOut: () -> Unit
 ) {
     val semantic = HubMoneyTheme.semantic
@@ -411,6 +414,40 @@ fun SettingsScreen(
                                     uiState.notificationPreferences.reminderMinute
                                 )
                             }
+                        )
+                    }
+                    HorizontalDivider(
+                        thickness = HubMoneyTokens.HairlineWidth,
+                        color = semantic.borderSubtle,
+                        modifier = Modifier.padding(start = 66.dp, end = 16.dp)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TintedIconBadge(
+                            icon = Icons.Rounded.Savings,
+                            tint = semantic.fee
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Peringatan Anggaran",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Notifikasi saat mendekati atau melewati batas",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = budgetAlertsEnabled,
+                            onCheckedChange = onBudgetAlertsChanged
                         )
                     }
                     HorizontalDivider(

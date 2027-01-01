@@ -44,6 +44,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.hubmoney.app.core.di.appModule
 import com.hubmoney.app.core.navigation.Route
+import com.hubmoney.app.core.notifications.loadBudgetAlertsEnabled
+import com.hubmoney.app.core.notifications.saveBudgetAlertsEnabled
 import com.hubmoney.app.core.security.BiometricLockGuard
 import com.hubmoney.app.core.security.loadBiometricLockEnabled
 import com.hubmoney.app.core.security.saveBiometricLockEnabled
@@ -300,6 +302,7 @@ private fun MainShell(
     val calendarViewModel: CalendarViewModel = koinViewModel()
     val settingsViewModel: SettingsViewModel = koinViewModel()
     var hideBalance by rememberSaveable { mutableStateOf(false) }
+    var budgetAlertsEnabled by remember { mutableStateOf(loadBudgetAlertsEnabled()) }
 
     LaunchedEffect(authViewModel) {
         authViewModel.events.collect { event ->
@@ -669,6 +672,11 @@ private fun MainShell(
                         onRecalculateBalances = settingsViewModel::recalculateAllBalances,
                         onSyncFcmToken = settingsViewModel::syncFcmToken,
                         onUpdateDailyReminder = settingsViewModel::updateDailyReminder,
+                        budgetAlertsEnabled = budgetAlertsEnabled,
+                        onBudgetAlertsChanged = { enabled ->
+                            budgetAlertsEnabled = enabled
+                            saveBudgetAlertsEnabled(enabled)
+                        },
                         onSignOut = authViewModel::signOut
                     )
                 }
