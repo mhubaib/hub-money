@@ -258,8 +258,10 @@ fun SettingsScreen(
                                         } else {
                                             "Amankan aplikasi dengan biometrik atau PIN"
                                         }
+
                                     BiometricAvailability.NOT_ENROLLED ->
                                         "Daftarkan sidik jari atau kunci layar di HP"
+
                                     BiometricAvailability.UNAVAILABLE ->
                                         "Perangkat tidak mendukung kunci biometrik"
                                 },
@@ -278,11 +280,13 @@ fun SettingsScreen(
                                                 snackbarHostState.showSnackbar("Daftarkan sidik jari atau kunci layar perangkat terlebih dahulu.")
                                             }
                                         }
+
                                         BiometricAvailability.UNAVAILABLE -> {
                                             coroutineScope.launch {
                                                 snackbarHostState.showSnackbar("Perangkat tidak mendukung autentikasi biometrik atau kunci layar.")
                                             }
                                         }
+
                                         BiometricAvailability.AVAILABLE -> {
                                             authenticateWithBiometric(
                                                 title = "Aktifkan Kunci Biometrik",
@@ -295,6 +299,7 @@ fun SettingsScreen(
                                                             snackbarHostState.showSnackbar("Kunci biometrik diaktifkan.")
                                                         }
                                                     }
+
                                                     is BiometricAuthResult.Cancelled -> Unit
                                                     is BiometricAuthResult.Error -> {
                                                         coroutineScope.launch {
@@ -317,6 +322,7 @@ fun SettingsScreen(
                                                     snackbarHostState.showSnackbar("Kunci biometrik dinonaktifkan.")
                                                 }
                                             }
+
                                             is BiometricAuthResult.Cancelled -> Unit
                                             is BiometricAuthResult.Error -> {
                                                 coroutineScope.launch {
@@ -562,7 +568,7 @@ fun SettingsScreen(
             }
 
             Text(
-                text = "Hub Money • Versi 1.2.0",
+                text = "Hub Money • Versi 1.5.0",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier
