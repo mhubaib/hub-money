@@ -1,35 +1,213 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    function maxAmount() {
+      return 1000000000000000;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalInt(data, key) {
+      return !(key in data) || data[key] == null || data[key] is int;
+    }
+
+    function isSafeNonNegativeAmount(val) {
+      return val is int && val >= 0 && val <= maxAmount();
+    }
+
+    function isSafePositiveAmount(val) {
+      return val is int && val > 0 && val <= maxAmount();
+    }
+
+    function isSafeSignedBalance(val) {
+      return val is number && val >= -maxAmount() && val <= maxAmount();
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasOnly([
+          'displayName', 'email', 'photoUrl', 'currency',
+          'seededAtEpochMs', 'schemaVersion', 'createdAtEpochMs', 'updatedAtEpochMs'
+        ])
+        && isBoundedString(data.displayName, 120)
+        && isBoundedString(data.email, 254)
+        && isOptionalString(data, 'photoUrl', 2048)
+        && data.currency == 'IDR'
+        && isOptionalInt(data, 'seededAtEpochMs')
+        && data.schemaVersion is int && data.schemaVersion >= 1 && data.schemaVersion <= 10
+        && data.createdAtEpochMs is int
+        && data.updatedAtEpochMs is int;
+    }
+
+    function isValidDevice(data) {
+      return data.keys().hasOnly([
+          'fcmToken', 'platform', 'dailyReminderEnabled',
+          'reminderHour', 'reminderMinute', 'updatedAtEpochMs'
+        ])
+        && isBoundedString(data.fcmToken, 4096)
+        && isBoundedString(data.platform, 64)
+        && data.dailyReminderEnabled is bool
+        && data.reminderHour is int && data.reminderHour >= 0 && data.reminderHour <= 23
+        && data.reminderMinute is int && data.reminderMinute >= 0 && data.reminderMinute <= 59
+        && data.updatedAtEpochMs is int;
+    }
+
+    function isValidAccount(data) {
+      return data.keys().hasOnly([
+          'name', 'type', 'initialBalanceMinor', 'currentBalanceMinor',
+          'iconKey', 'colorHex', 'isActive', 'sortOrder',
+          'createdAtEpochMs', 'updatedAtEpochMs'
+        ])
+        && isNonEmptyString(data.name, 100)
+        && data.type in ['CASH', 'BANK', 'EWALLET', 'INVESTMENT', 'OTHER']
+        && isSafeSignedBalance(data.initialBalanceMinor)
+        && isSafeSignedBalance(data.currentBalanceMinor)
+        && isBoundedString(data.iconKey, 64)
+        && isBoundedString(data.colorHex, 16)
+        && data.isActive is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100000
+        && data.createdAtEpochMs is int
+        && data.updatedAtEpochMs is int;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasOnly([
+          'name', 'type', 'iconKey', 'colorHex',
+          'isActive', 'sortOrder', 'createdAtEpochMs', 'updatedAtEpochMs'
+        ])
+        && isNonEmptyString(data.name, 100)
+        && data.type in ['INCOME', 'EXPENSE']
+        && isBoundedString(data.iconKey, 64)
+        && isBoundedString(data.colorHex, 16)
+        && data.isActive is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100000
+        && data.createdAtEpochMs is int
+        && data.updatedAtEpochMs is int;
+    }
+
+    function isValidSubcategory(data) {
+      return data.keys().hasOnly([
+          'categoryId', 'name', 'iconKey',
+          'isActive', 'sortOrder', 'createdAtEpochMs', 'updatedAtEpochMs'
+        ])
+        && isNonEmptyString(data.categoryId, 128)
+        && isNonEmptyString(data.name, 100)
+        && isOptionalString(data, 'iconKey', 64)
+        && data.isActive is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100000
+        && data.createdAtEpochMs is int
+        && data.updatedAtEpochMs is int;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasOnly([
+          'type', 'amountMinor', 'feeMinor', 'accountId', 'toAccountId',
+          'categoryId', 'subcategoryId', 'note', 'occurredAtEpochMs',
+          'createdAtEpochMs', 'updatedAtEpochMs'
+        ])
+        && data.type in ['INCOME', 'EXPENSE', 'TRANSFER']
+        && isSafePositiveAmount(data.amountMinor)
+        && isSafeNonNegativeAmount(data.feeMinor)
+        && (data.amountMinor + data.feeMinor) <= maxAmount()
+        && isNonEmptyString(data.accountId, 128)
+        && isOptionalString(data, 'toAccountId', 128)
+        && isOptionalString(data, 'categoryId', 128)
+        && isOptionalString(data, 'subcategoryId', 128)
+        && isBoundedString(data.note, 500)
+        && data.occurredAtEpochMs is int
+        && data.createdAtEpochMs is int
+        && data.updatedAtEpochMs is int
+        && (data.type != 'TRANSFER' || (data.toAccountId is string && data.toAccountId != data.accountId))
+        && (data.type == 'TRANSFER' || data.feeMinor == 0);
+    }
+
+    function isValidBookmark(data) {
+      return data.keys().hasOnly([
+          'title', 'type', 'amountMinor', 'feeMinor', 'accountId', 'toAccountId',
+          'categoryId', 'subcategoryId', 'note', 'useCount', 'lastUsedAtEpochMs',
+          'createdAtEpochMs', 'updatedAtEpochMs'
+        ])
+        && isNonEmptyString(data.title, 100)
+        && data.type in ['INCOME', 'EXPENSE', 'TRANSFER']
+        && isSafePositiveAmount(data.amountMinor)
+        && isSafeNonNegativeAmount(data.feeMinor)
+        && isNonEmptyString(data.accountId, 128)
+        && isOptionalString(data, 'toAccountId', 128)
+        && isOptionalString(data, 'categoryId', 128)
+        && isOptionalString(data, 'subcategoryId', 128)
+        && isBoundedString(data.note, 500)
+        && data.useCount is int && data.useCount >= 0
+        && data.lastUsedAtEpochMs is int
+        && data.createdAtEpochMs is int
+        && data.updatedAtEpochMs is int
+        && (data.type != 'TRANSFER' || (data.toAccountId is string && data.toAccountId != data.accountId));
+    }
+
+    function isValidBudget(data) {
+      return data.keys().hasOnly([
+          'categoryId', 'limitMinor', 'year', 'month',
+          'isRecurring', 'alertThresholdPercent', 'createdAtEpochMs', 'updatedAtEpochMs'
+        ])
+        && isOptionalString(data, 'categoryId', 128)
+        && isSafePositiveAmount(data.limitMinor)
+        && data.year is int && data.year >= 2000 && data.year <= 2100
+        && data.month is int && data.month >= 1 && data.month <= 12
+        && data.isRecurring is bool
+        && data.alertThresholdPercent is int && data.alertThresholdPercent >= 1 && data.alertThresholdPercent <= 100
+        && data.createdAtEpochMs is int
+        && data.updatedAtEpochMs is int;
+    }
+
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidUserProfile(request.resource.data);
 
       match /devices/{deviceId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidDevice(request.resource.data);
       }
 
       match /accounts/{accountId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidAccount(request.resource.data);
       }
 
       match /categories/{categoryId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidCategory(request.resource.data);
       }
 
       match /subcategories/{subcategoryId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidSubcategory(request.resource.data);
       }
 
       match /transactions/{transactionId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidTransaction(request.resource.data);
       }
 
       match /bookmarks/{bookmarkId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidBookmark(request.resource.data);
       }
 
       match /budgets/{budgetId} {
-        allow read, write: if request.auth != null && request.auth.uid == userId;
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidBudget(request.resource.data);
       }
     }
 

@@ -2,6 +2,7 @@ package com.hubmoney.app.presentation.auth
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hubmoney.app.core.notifications.clearSentBudgetAlertKeys
 import com.hubmoney.app.core.util.AppResult
 import com.hubmoney.app.domain.model.UserProfile
 import com.hubmoney.app.domain.repository.AuthRepository
@@ -98,8 +99,10 @@ class AuthViewModel(
             _uiState.update { it.copy(errorMessage = "Masukkan alamat email yang valid.") }
             return
         }
-        if (password.length < 6) {
-            _uiState.update { it.copy(errorMessage = "Password minimal 6 karakter.") }
+        if (password.length < MIN_REGISTER_PASSWORD_LENGTH) {
+            _uiState.update {
+                it.copy(errorMessage = "Password minimal $MIN_REGISTER_PASSWORD_LENGTH karakter.")
+            }
             return
         }
         if (password != confirmPassword) {
@@ -177,6 +180,7 @@ class AuthViewModel(
             }
             when (val res = authRepository.signOut()) {
                 is AppResult.Success -> {
+                    clearSentBudgetAlertKeys()
                     _uiState.update { it.copy(isLoading = false, currentUser = null) }
                     _events.emit(AuthEvent.SignedOut)
                 }
@@ -188,5 +192,10 @@ class AuthViewModel(
     }
 
     private fun isValidEmail(email: String): Boolean =
-        email.isNotBlank() && email.contains("@") && email.contains(".") && !email.contains(" ")
+        email.length in 5..254 && EMAIL_REGEX.matches(email)
+
+    companion object {
+        const val MIN_REGISTER_PASSWORD_LENGTH: Int = 8
+        private val EMAIL_REGEX = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
+    }
 }

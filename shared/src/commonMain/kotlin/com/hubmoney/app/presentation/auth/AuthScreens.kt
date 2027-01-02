@@ -363,7 +363,7 @@ fun RegisterScreen(
             OutlinedTextField(
                 value = password,
                 onValueChange = { password = it; onClearFeedback() },
-                label = { Text("Password (min. 6 karakter)") },
+                label = { Text("Password (min. 8 karakter)") },
                 leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                 trailingIcon = {
                     IconButton(onClick = { showPassword = !showPassword }) {

@@ -40,6 +40,8 @@ object BiometricLockGuard {
     }
 }
 
+const val DEFAULT_SUPPRESS_GRACE_MS: Long = 60_000L
+
 fun shouldMarkPendingRelockOnStop(
     biometricEnabled: Boolean,
     isLoggedIn: Boolean,
@@ -48,9 +50,24 @@ fun shouldMarkPendingRelockOnStop(
     wasSuppressed: Boolean
 ): Boolean = biometricEnabled && isLoggedIn && isUnlocked && !isPromptInProgress && !wasSuppressed
 
+fun shouldRelockAfterSuppressedStop(
+    biometricEnabled: Boolean,
+    isLoggedIn: Boolean,
+    suppressedAtEpochMs: Long?,
+    nowEpochMs: Long,
+    maxGraceMs: Long = DEFAULT_SUPPRESS_GRACE_MS
+): Boolean = biometricEnabled &&
+    isLoggedIn &&
+    suppressedAtEpochMs != null &&
+    (nowEpochMs - suppressedAtEpochMs) > maxGraceMs
+
 expect fun loadBiometricLockEnabled(): Boolean
 
 expect fun saveBiometricLockEnabled(enabled: Boolean)
+
+expect fun loadScreenProtectionEnabled(): Boolean
+
+expect fun saveScreenProtectionEnabled(enabled: Boolean)
 
 expect fun checkBiometricAvailability(): BiometricAvailability
 

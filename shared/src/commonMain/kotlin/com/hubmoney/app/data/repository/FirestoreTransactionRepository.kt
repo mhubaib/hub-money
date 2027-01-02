@@ -104,7 +104,7 @@ class FirestoreTransactionRepository : TransactionRepository {
             if (delta != 0L) {
                 batch.update(
                     accountsCollection(uid).document(accountId),
-                    "currentBalanceMinor" to FieldValue.increment(delta.toDouble()),
+                    "currentBalanceMinor" to incrementValue(delta),
                     "updatedAtEpochMs" to now
                 )
             }
@@ -124,7 +124,7 @@ class FirestoreTransactionRepository : TransactionRepository {
             if (delta != 0L) {
                 batch.update(
                     accountsCollection(uid).document(accountId),
-                    "currentBalanceMinor" to FieldValue.increment(delta.toDouble()),
+                    "currentBalanceMinor" to incrementValue(delta),
                     "updatedAtEpochMs" to now
                 )
             }
@@ -189,6 +189,7 @@ class FirestoreTransactionRepository : TransactionRepository {
             val accCol = accountsCollection(uid)
             val budgetCol = userDoc(uid).collection("budgets")
             val bookmarkCol = userDoc(uid).collection("bookmarks")
+            val deviceCol = userDoc(uid).collection("devices")
 
             val txDocs = txCol.get().documents
             val subDocs = subCol.get().documents
@@ -196,6 +197,7 @@ class FirestoreTransactionRepository : TransactionRepository {
             val accDocs = accCol.get().documents
             val budgetDocs = budgetCol.get().documents
             val bookmarkDocs = bookmarkCol.get().documents
+            val deviceDocs = deviceCol.get().documents
 
             val deleteOps = buildList {
                 txDocs.forEach { add(BatchOp.Delete(txCol.document(it.id))) }
@@ -204,6 +206,7 @@ class FirestoreTransactionRepository : TransactionRepository {
                 accDocs.forEach { add(BatchOp.Delete(accCol.document(it.id))) }
                 budgetDocs.forEach { add(BatchOp.Delete(budgetCol.document(it.id))) }
                 bookmarkDocs.forEach { add(BatchOp.Delete(bookmarkCol.document(it.id))) }
+                deviceDocs.forEach { add(BatchOp.Delete(deviceCol.document(it.id))) }
             }
             commitBatchOps(deleteOps)
 
@@ -215,6 +218,13 @@ class FirestoreTransactionRepository : TransactionRepository {
                 deletedBudgets = budgetDocs.size,
                 deletedBookmarks = bookmarkDocs.size
             )
+        }
+
+    override suspend fun deleteUserAccountData(uid: String): AppResult<Unit> =
+        runAppCatching("Gagal menghapus seluruh data akun.") {
+            val res = deleteAllUserData(uid)
+            if (res is AppResult.Error) throw res.cause ?: IllegalStateException(res.message)
+            userDoc(uid).delete()
         }
 
     private suspend fun commitBatchOps(ops: List<BatchOp>) {
@@ -234,6 +244,13 @@ class FirestoreTransactionRepository : TransactionRepository {
         data class Delete(val ref: DocumentReference) : BatchOp
         data class SetData(val ref: DocumentReference, val data: Any) : BatchOp
     }
+
+    private fun incrementValue(delta: Long): FieldValue =
+        if (delta in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) {
+            FieldValue.increment(delta.toInt())
+        } else {
+            FieldValue.increment(delta.toDouble())
+        }
 
     companion object {
         const val BATCH_CHUNK_SIZE = 400

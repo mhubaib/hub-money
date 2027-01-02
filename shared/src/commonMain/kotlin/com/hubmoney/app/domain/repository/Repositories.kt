@@ -22,6 +22,10 @@ interface AuthRepository {
     suspend fun sendPasswordReset(email: String): AppResult<Unit>
     suspend fun ensureUserProfileInitialized(user: UserProfile): AppResult<Unit>
     suspend fun signOut(): AppResult<Unit>
+    fun usesPasswordProvider(): Boolean
+    suspend fun reauthenticateWithPassword(password: String): AppResult<Unit>
+    suspend fun reauthenticateWithGoogleTokens(idToken: String, accessToken: String?): AppResult<Unit>
+    suspend fun deleteCurrentUserAccount(): AppResult<Unit>
 }
 
 interface AccountRepository {
@@ -73,6 +77,7 @@ interface TransactionRepository {
     ): AppResult<Unit>
     suspend fun deleteAllTransactions(uid: String): AppResult<Int>
     suspend fun deleteAllUserData(uid: String): AppResult<DeleteAllDataResult>
+    suspend fun deleteUserAccountData(uid: String): AppResult<Unit>
 }
 
 interface NotificationRepository {

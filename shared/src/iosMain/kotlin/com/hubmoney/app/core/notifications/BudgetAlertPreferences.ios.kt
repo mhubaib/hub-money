@@ -28,3 +28,7 @@ actual fun markBudgetAlertSent(key: String) {
     val updated = loadSentBudgetAlertKeys().toMutableSet().apply { add(key) }
     NSUserDefaults.standardUserDefaults.setObject(updated.joinToString("|"), forKey = KEY_SENT_ALERT_KEYS)
 }
+
+actual fun clearSentBudgetAlertKeys() {
+    NSUserDefaults.standardUserDefaults.removeObjectForKey(KEY_SENT_ALERT_KEYS)
+}

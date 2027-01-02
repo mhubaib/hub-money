@@ -4,5 +4,7 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Hub Money menggunakan Face ID untuk mengunci dan melindungi akses ke catatan keuangan Anda.</string>
 </dict>
 </plist>

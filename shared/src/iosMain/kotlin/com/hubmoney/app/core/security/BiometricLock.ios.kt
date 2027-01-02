@@ -12,12 +12,26 @@ import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
 
 private const val KEY_BIOMETRIC_LOCK_ENABLED = "hub_money_biometric_lock_enabled"
+private const val KEY_SCREEN_PROTECTION_ENABLED = "hub_money_screen_protection_enabled"
 
 actual fun loadBiometricLockEnabled(): Boolean =
     NSUserDefaults.standardUserDefaults.boolForKey(KEY_BIOMETRIC_LOCK_ENABLED)
 
 actual fun saveBiometricLockEnabled(enabled: Boolean) {
     NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = KEY_BIOMETRIC_LOCK_ENABLED)
+}
+
+actual fun loadScreenProtectionEnabled(): Boolean {
+    val defaults = NSUserDefaults.standardUserDefaults
+    return if (defaults.objectForKey(KEY_SCREEN_PROTECTION_ENABLED) != null) {
+        defaults.boolForKey(KEY_SCREEN_PROTECTION_ENABLED)
+    } else {
+        defaults.boolForKey(KEY_BIOMETRIC_LOCK_ENABLED)
+    }
+}
+
+actual fun saveScreenProtectionEnabled(enabled: Boolean) {
+    NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = KEY_SCREEN_PROTECTION_ENABLED)
 }
 
 @OptIn(ExperimentalForeignApi::class)

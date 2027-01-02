@@ -11,6 +11,7 @@ import java.lang.ref.WeakReference
 
 private const val SECURITY_PREFS_NAME = "hub_money_security_prefs"
 private const val KEY_BIOMETRIC_LOCK_ENABLED = "biometric_lock_enabled"
+private const val KEY_SCREEN_PROTECTION_ENABLED = "screen_protection_enabled"
 
 object AndroidBiometricHost {
     private var activityRef: WeakReference<FragmentActivity>? = null
@@ -32,7 +33,6 @@ object AndroidBiometricHost {
 private fun allowedAuthenticators(): Int =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         BiometricManager.Authenticators.BIOMETRIC_STRONG or
-            BiometricManager.Authenticators.BIOMETRIC_WEAK or
             BiometricManager.Authenticators.DEVICE_CREDENTIAL
     } else {
         // Android 10 (API 29) and lower do not support BIOMETRIC_STRONG | DEVICE_CREDENTIAL.
@@ -53,6 +53,25 @@ actual fun saveBiometricLockEnabled(enabled: Boolean) {
         .getSharedPreferences(SECURITY_PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .putBoolean(KEY_BIOMETRIC_LOCK_ENABLED, enabled)
+        .apply()
+}
+
+actual fun loadScreenProtectionEnabled(): Boolean {
+    val context = AndroidReminderHelper.appContext ?: return false
+    val prefs = context.getSharedPreferences(SECURITY_PREFS_NAME, Context.MODE_PRIVATE)
+    return if (prefs.contains(KEY_SCREEN_PROTECTION_ENABLED)) {
+        prefs.getBoolean(KEY_SCREEN_PROTECTION_ENABLED, false)
+    } else {
+        prefs.getBoolean(KEY_BIOMETRIC_LOCK_ENABLED, false)
+    }
+}
+
+actual fun saveScreenProtectionEnabled(enabled: Boolean) {
+    val context = AndroidReminderHelper.appContext ?: return
+    context
+        .getSharedPreferences(SECURITY_PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(KEY_SCREEN_PROTECTION_ENABLED, enabled)
         .apply()
 }
 

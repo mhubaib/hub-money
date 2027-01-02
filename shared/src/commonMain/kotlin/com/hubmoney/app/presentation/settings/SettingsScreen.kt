@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -86,6 +87,8 @@ fun SettingsScreen(
     onThemeModeChange: (ThemeMode) -> Unit,
     biometricLockEnabled: Boolean = false,
     onBiometricLockChanged: (Boolean) -> Unit = {},
+    screenProtectionEnabled: Boolean = false,
+    onScreenProtectionChanged: (Boolean) -> Unit = {},
     onOpenCategories: () -> Unit,
     onOpenExportImport: () -> Unit,
     onOpenDeleteData: () -> Unit,
@@ -326,6 +329,40 @@ fun SettingsScreen(
                             }
                         )
                     }
+                    HorizontalDivider(
+                        thickness = HubMoneyTokens.HairlineWidth,
+                        color = semantic.borderSubtle,
+                        modifier = Modifier.padding(start = 66.dp, end = 16.dp)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TintedIconBadge(
+                            icon = Icons.Rounded.Security,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Proteksi Layar",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Blokir screenshot & sembunyikan di Recent Apps",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Switch(
+                            checked = screenProtectionEnabled,
+                            onCheckedChange = onScreenProtectionChanged
+                        )
+                    }
                 }
             }
 
@@ -501,8 +538,8 @@ fun SettingsScreen(
                     SettingsMenuRow(
                         icon = Icons.Rounded.DeleteSweep,
                         iconTint = MaterialTheme.colorScheme.error,
-                        title = "Hapus Data",
-                        subtitle = "Hapus transaksi saja atau reset seluruh data",
+                        title = "Hapus Data & Akun",
+                        subtitle = "Hapus transaksi, reset data, atau hapus akun permanen",
                         titleColor = MaterialTheme.colorScheme.error,
                         showChevron = true,
                         onClick = onOpenDeleteData

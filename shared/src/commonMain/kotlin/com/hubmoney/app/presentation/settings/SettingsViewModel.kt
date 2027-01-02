@@ -16,6 +16,7 @@ import com.hubmoney.app.domain.repository.AuthRepository
 import com.hubmoney.app.domain.repository.NotificationRepository
 import com.hubmoney.app.domain.usecase.ClearAllDataUseCase
 import com.hubmoney.app.domain.usecase.ClearAllTransactionsUseCase
+import com.hubmoney.app.domain.usecase.DeleteAccountUseCase
 import com.hubmoney.app.domain.usecase.ExecuteBackupImportUseCase
 import com.hubmoney.app.domain.usecase.ExportBackupJsonUseCase
 import com.hubmoney.app.domain.usecase.ExportTransactionsCsvUseCase
@@ -33,6 +34,7 @@ import kotlinx.coroutines.launch
 
 data class SettingsUiState(
     val user: UserProfile? = null,
+    val usesPasswordProvider: Boolean = false,
     val isBusy: Boolean = false,
     val fcmTokenPreview: String? = null,
     val notificationPreferences: NotificationPreferences = NotificationPreferences(),
@@ -50,7 +52,8 @@ class SettingsViewModel(
     private val executeBackupImport: ExecuteBackupImportUseCase,
     private val recalculateBalances: RecalculateAccountBalancesUseCase,
     private val clearAllTransactionsUseCase: ClearAllTransactionsUseCase,
-    private val clearAllDataUseCase: ClearAllDataUseCase
+    private val clearAllDataUseCase: ClearAllDataUseCase,
+    private val deleteAccountUseCase: DeleteAccountUseCase
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -62,7 +65,12 @@ class SettingsViewModel(
     init {
         viewModelScope.launch {
             authRepository.observeAuthState().collect { user ->
-                _uiState.update { it.copy(user = user) }
+                _uiState.update {
+                    it.copy(
+                        user = user,
+                        usesPasswordProvider = user != null && authRepository.usesPasswordProvider()
+                    )
+                }
                 if (user != null) {
                     val prefs = notificationRepository.getDailyReminderPreferences(user.uid)
                     _uiState.update { it.copy(notificationPreferences = prefs) }
@@ -210,6 +218,37 @@ class SettingsViewModel(
                     _messages.emit(
                         "Semua data dihapus (${r.deletedAccounts} akun, ${r.deletedCategories} kategori, ${r.deletedTransactions} transaksi)."
                     )
+                }
+                is AppResult.Error -> _messages.emit(res.message)
+            }
+            _uiState.update { it.copy(isBusy = false) }
+        }
+    }
+
+    fun deleteAccount(
+        password: String? = null,
+        googleIdToken: String? = null,
+        googleAccessToken: String? = null,
+        onDeleted: () -> Unit = {}
+    ) {
+        val uid = _uiState.value.user?.uid ?: return
+        if (_uiState.value.usesPasswordProvider && password.isNullOrBlank()) {
+            viewModelScope.launch { _messages.emit("Masukkan password Anda untuk mengonfirmasi penghapusan akun.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBusy = true, lastImportResult = null) }
+            when (
+                val res = deleteAccountUseCase(
+                    uid = uid,
+                    password = password,
+                    googleIdToken = googleIdToken,
+                    googleAccessToken = googleAccessToken
+                )
+            ) {
+                is AppResult.Success -> {
+                    _messages.emit("Akun dan seluruh data berhasil dihapus permanen.")
+                    onDeleted()
                 }
                 is AppResult.Error -> _messages.emit(res.message)
             }

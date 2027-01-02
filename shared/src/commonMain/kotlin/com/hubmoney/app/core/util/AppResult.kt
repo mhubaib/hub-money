@@ -25,5 +25,5 @@ inline fun <T> runAppCatching(
     AppResult.Success(block())
 } catch (e: Exception) {
     if (e is kotlinx.coroutines.CancellationException) throw e
-    AppResult.Error(e.message?.takeIf { it.isNotBlank() } ?: defaultMessage, e)
+    AppResult.Error(defaultMessage, e)
 }

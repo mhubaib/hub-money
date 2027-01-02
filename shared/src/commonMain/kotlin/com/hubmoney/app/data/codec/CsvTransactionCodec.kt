@@ -75,10 +75,16 @@ class CsvTransactionCodec {
         if (cleaned.isBlank()) {
             return AppResult.Error("File CSV kosong.")
         }
+        if (cleaned.length > MAX_CSV_CHARS) {
+            return AppResult.Error("Ukuran file CSV terlalu besar (maksimal 5 MB).")
+        }
 
         val records = parseRfc4180(cleaned)
         if (records.isEmpty()) {
             return AppResult.Error("File CSV tidak memiliki baris data.")
+        }
+        if (records.size - 1 > MAX_IMPORT_ROWS) {
+            return AppResult.Error("Jumlah baris CSV melebihi batas maksimal ($MAX_IMPORT_ROWS baris).")
         }
 
         val headerIndex = records.first().fields
@@ -109,11 +115,11 @@ class CsvTransactionCodec {
             val typeStr = field("type").uppercase()
             val amountStr = field("amountidr")
             val feeStr = field("feeidr")
-            val accountName = field("account")
-            val toAccountName = field("toaccount").takeIf { it.isNotBlank() }
-            val categoryName = field("category").takeIf { it.isNotBlank() }
-            val subcategoryName = field("subcategory").takeIf { it.isNotBlank() }
-            val note = field("note")
+            val accountName = stripFormulaPrefix(field("account"))
+            val toAccountName = stripFormulaPrefix(field("toaccount")).takeIf { it.isNotBlank() }
+            val categoryName = stripFormulaPrefix(field("category")).takeIf { it.isNotBlank() }
+            val subcategoryName = stripFormulaPrefix(field("subcategory")).takeIf { it.isNotBlank() }
+            val note = stripFormulaPrefix(field("note"))
 
             val epochMs = parseDateTime(dateStr, timeStr, timeZone)
             if (epochMs == null) {
@@ -128,23 +134,45 @@ class CsvTransactionCodec {
             }
 
             val amountMinor = amountStr.replace(".", "").replace(",", "").toLongOrNull()
-            if (amountMinor == null || amountMinor <= 0L) {
-                warnings += "Baris ${record.startLine}: nominal '$amountStr' tidak valid, dilewati."
+            if (amountMinor == null || amountMinor <= 0L || amountMinor > MAX_AMOUNT_MINOR) {
+                warnings += "Baris ${record.startLine}: nominal '$amountStr' tidak valid atau melebihi batas, dilewati."
                 return@forEach
             }
 
             val feeMinor = if (feeStr.isBlank()) {
                 0L
             } else {
-                feeStr.replace(".", "").replace(",", "").toLongOrNull()?.coerceAtLeast(0L) ?: run {
+                val parsedFee = feeStr.replace(".", "").replace(",", "").toLongOrNull()
+                if (parsedFee == null || parsedFee < 0L || parsedFee > MAX_AMOUNT_MINOR) {
                     warnings += "Baris ${record.startLine}: biaya admin '$feeStr' tidak valid, dianggap 0."
                     0L
+                } else {
+                    parsedFee
                 }
+            }
+
+            if (type == TransactionType.TRANSFER && amountMinor > MAX_AMOUNT_MINOR - feeMinor) {
+                warnings += "Baris ${record.startLine}: total nominal dan biaya admin melebihi batas, dilewati."
+                return@forEach
             }
 
             if (accountName.isBlank()) {
                 warnings += "Baris ${record.startLine}: nama akun kosong, dilewati."
                 return@forEach
+            }
+            if (accountName.length > MAX_NAME_LENGTH ||
+                (toAccountName != null && toAccountName.length > MAX_NAME_LENGTH) ||
+                (categoryName != null && categoryName.length > MAX_NAME_LENGTH) ||
+                (subcategoryName != null && subcategoryName.length > MAX_NAME_LENGTH)
+            ) {
+                warnings += "Baris ${record.startLine}: nama akun/kategori melebihi $MAX_NAME_LENGTH karakter, dilewati."
+                return@forEach
+            }
+            val safeNote = if (note.length > MAX_NOTE_LENGTH) {
+                warnings += "Baris ${record.startLine}: catatan dipotong hingga $MAX_NOTE_LENGTH karakter."
+                note.take(MAX_NOTE_LENGTH)
+            } else {
+                note
             }
 
             if (type == TransactionType.TRANSFER && toAccountName.isNullOrBlank()) {
@@ -167,7 +195,7 @@ class CsvTransactionCodec {
                 toAccountName = if (type == TransactionType.TRANSFER) toAccountName else null,
                 categoryName = if (type == TransactionType.TRANSFER) null else categoryName,
                 subcategoryName = if (type == TransactionType.TRANSFER) null else subcategoryName,
-                note = note
+                note = safeNote
             )
         }
 
@@ -175,16 +203,37 @@ class CsvTransactionCodec {
     }
 
     internal fun escapeCsv(value: String): String {
-        val needsQuoting = value.contains(',') ||
-            value.contains('"') ||
-            value.contains('\n') ||
-            value.contains('\r')
+        val safeValue = neutralizeFormula(value)
+        val needsQuoting = safeValue.contains(',') ||
+            safeValue.contains('"') ||
+            safeValue.contains('\n') ||
+            safeValue.contains('\r')
         return if (needsQuoting) {
-            "\"${value.replace("\"", "\"\"")}\""
+            "\"${safeValue.replace("\"", "\"\"")}\""
+        } else {
+            safeValue
+        }
+    }
+
+    private fun neutralizeFormula(value: String): String {
+        if (value.isEmpty()) return value
+        val first = value.first()
+        return if (isFormulaTrigger(first)) {
+            "'$value"
         } else {
             value
         }
     }
+
+    private fun stripFormulaPrefix(value: String): String =
+        if (value.length >= 2 && value[0] == '\'' && isFormulaTrigger(value[1])) {
+            value.substring(1)
+        } else {
+            value
+        }
+
+    private fun isFormulaTrigger(c: Char): Boolean =
+        c == '=' || c == '+' || c == '-' || c == '@' || c == '\t' || c == '\r'
 
     private data class CsvRecord(val startLine: Int, val fields: List<String>)
 
@@ -266,5 +315,13 @@ class CsvTransactionCodec {
                 timeZone
             )
         }.getOrNull()
+    }
+
+    companion object {
+        const val MAX_CSV_CHARS: Int = 5_000_000
+        const val MAX_IMPORT_ROWS: Int = 20_000
+        const val MAX_AMOUNT_MINOR: Long = 1_000_000_000_000_000L
+        const val MAX_NAME_LENGTH: Int = 100
+        const val MAX_NOTE_LENGTH: Int = 500
     }
 }

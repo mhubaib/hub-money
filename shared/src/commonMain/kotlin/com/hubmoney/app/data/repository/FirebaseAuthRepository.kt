@@ -10,6 +10,7 @@ import com.hubmoney.app.domain.model.DefaultSeedData
 import com.hubmoney.app.domain.model.UserProfile
 import com.hubmoney.app.domain.repository.AuthRepository
 import dev.gitlive.firebase.Firebase
+import dev.gitlive.firebase.auth.EmailAuthProvider
 import dev.gitlive.firebase.auth.FirebaseUser
 import dev.gitlive.firebase.auth.GoogleAuthProvider
 import dev.gitlive.firebase.auth.auth
@@ -27,7 +28,7 @@ class FirebaseAuthRepository : AuthRepository {
     override suspend fun currentUser(): UserProfile? = auth.currentUser?.toDomain()
 
     override suspend fun signInWithEmail(email: String, password: String): AppResult<UserProfile> =
-        runAppCatching("Gagal login. Periksa email dan password Anda.") {
+        runAuthCatching("Gagal login. Periksa email dan password Anda.") {
             val result = auth.signInWithEmailAndPassword(email, password)
             val user = result.user ?: error("User tidak ditemukan setelah login.")
             user.toDomain()
@@ -37,7 +38,7 @@ class FirebaseAuthRepository : AuthRepository {
         name: String,
         email: String,
         password: String
-    ): AppResult<UserProfile> = runAppCatching("Gagal membuat akun baru.") {
+    ): AppResult<UserProfile> = runAuthCatching("Gagal membuat akun baru.") {
         val result = auth.createUserWithEmailAndPassword(email, password)
         val user = result.user ?: error("Gagal membuat akun.")
         user.updateProfile(displayName = name)
@@ -47,7 +48,7 @@ class FirebaseAuthRepository : AuthRepository {
     override suspend fun signInWithGoogleTokens(
         idToken: String,
         accessToken: String?
-    ): AppResult<UserProfile> = runAppCatching("Gagal masuk dengan Google.") {
+    ): AppResult<UserProfile> = runAuthCatching("Gagal masuk dengan Google.") {
         val credential = GoogleAuthProvider.credential(
             idToken = idToken,
             accessToken = accessToken
@@ -58,7 +59,7 @@ class FirebaseAuthRepository : AuthRepository {
     }
 
     override suspend fun sendPasswordReset(email: String): AppResult<Unit> =
-        runAppCatching("Gagal mengirim email reset password.") {
+        runAuthCatching("Gagal mengirim email reset password.") {
             auth.sendPasswordResetEmail(email)
         }
 
@@ -107,6 +108,63 @@ class FirebaseAuthRepository : AuthRepository {
         runAppCatching("Gagal keluar dari akun.") {
             auth.signOut()
         }
+
+    override fun usesPasswordProvider(): Boolean =
+        auth.currentUser?.providerData?.any { it.providerId == "password" } == true
+
+    override suspend fun reauthenticateWithPassword(password: String): AppResult<Unit> =
+        runAuthCatching("Verifikasi password gagal. Pastikan password Anda benar.") {
+            val user = auth.currentUser ?: error("Sesi tidak ditemukan.")
+            val email = user.email?.takeIf { it.isNotBlank() } ?: error("Email akun tidak tersedia.")
+            val credential = EmailAuthProvider.credential(email = email, password = password)
+            user.reauthenticate(credential)
+        }
+
+    override suspend fun reauthenticateWithGoogleTokens(
+        idToken: String,
+        accessToken: String?
+    ): AppResult<Unit> = runAuthCatching("Verifikasi ulang Google gagal.") {
+        val user = auth.currentUser ?: error("Sesi tidak ditemukan.")
+        val credential = GoogleAuthProvider.credential(idToken = idToken, accessToken = accessToken)
+        user.reauthenticate(credential)
+    }
+
+    override suspend fun deleteCurrentUserAccount(): AppResult<Unit> =
+        runAuthCatching("Gagal menghapus akun. Silakan keluar dan masuk kembali lalu coba lagi.") {
+            val user = auth.currentUser ?: error("Sesi tidak ditemukan.")
+            user.delete()
+        }
+
+    private inline fun <T> runAuthCatching(
+        defaultMessage: String,
+        block: () -> T
+    ): AppResult<T> = try {
+        AppResult.Success(block())
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        AppResult.Error(mapAuthErrorMessage(e, defaultMessage), e)
+    }
+
+    private fun mapAuthErrorMessage(e: Exception, defaultMessage: String): String {
+        val raw = e.message.orEmpty().lowercase()
+        return when {
+            "recent" in raw && "login" in raw ->
+                "Demi keamanan, silakan keluar dan masuk kembali terlebih dahulu sebelum menghapus akun."
+            "network" in raw ->
+                "Koneksi internet bermasalah. Silakan coba lagi."
+            "too many" in raw || "too_many" in raw || "blocked" in raw ->
+                "Terlalu banyak percobaan. Silakan tunggu beberapa saat lalu coba lagi."
+            "already in use" in raw || "email_exists" in raw ->
+                "Alamat email sudah terdaftar."
+            "weak" in raw && "password" in raw ->
+                "Password terlalu lemah. Gunakan kombinasi minimal 8 karakter."
+            "invalid" in raw && ("email" in raw || "credential" in raw || "password" in raw) ->
+                "Email atau password tidak sesuai."
+            "wrong" in raw && "password" in raw ->
+                "Password yang Anda masukkan tidak sesuai."
+            else -> defaultMessage
+        }
+    }
 
     private fun FirebaseUser.toDomain(overrideName: String? = null) = UserProfile(
         uid = uid,

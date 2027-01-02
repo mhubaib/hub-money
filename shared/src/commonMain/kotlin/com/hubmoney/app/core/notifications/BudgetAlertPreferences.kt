@@ -7,3 +7,5 @@ expect fun saveBudgetAlertsEnabled(enabled: Boolean)
 expect fun loadSentBudgetAlertKeys(): Set<String>
 
 expect fun markBudgetAlertSent(key: String)
+
+expect fun clearSentBudgetAlertKeys()

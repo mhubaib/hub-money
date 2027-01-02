@@ -90,12 +90,22 @@ class SaveTransactionUseCase(
         if (amountMinor <= 0L) {
             return AppResult.Error("Nominal harus lebih dari Rp 0.")
         }
+        if (amountMinor > MAX_AMOUNT_MINOR) {
+            return AppResult.Error("Nominal melebihi batas maksimal yang didukung.")
+        }
         if (accountId.isBlank()) {
             return AppResult.Error("Pilih akun terlebih dahulu.")
         }
         val effectiveFee = if (type == TransactionType.TRANSFER) feeMinor else 0L
         if (effectiveFee < 0L) {
             return AppResult.Error("Biaya admin tidak boleh negatif.")
+        }
+        if (effectiveFee > MAX_AMOUNT_MINOR || amountMinor > MAX_AMOUNT_MINOR - effectiveFee) {
+            return AppResult.Error("Total nominal dan biaya admin melebihi batas maksimal.")
+        }
+        val cleanNote = note.trim()
+        if (cleanNote.length > MAX_NOTE_LENGTH) {
+            return AppResult.Error("Catatan maksimal $MAX_NOTE_LENGTH karakter.")
         }
 
         val normalizedToAccountId: String?
@@ -146,7 +156,7 @@ class SaveTransactionUseCase(
             toAccountId = normalizedToAccountId,
             categoryId = normalizedCategoryId,
             subcategoryId = normalizedSubcategoryId,
-            note = note.trim(),
+            note = cleanNote,
             occurredAtEpochMs = occurredAtEpochMs,
             createdAtEpochMs = previous?.createdAtEpochMs ?: nowEpochMs,
             updatedAtEpochMs = nowEpochMs
@@ -157,6 +167,11 @@ class SaveTransactionUseCase(
             is AppResult.Success -> AppResult.Success(next)
             is AppResult.Error -> result
         }
+    }
+
+    companion object {
+        const val MAX_AMOUNT_MINOR: Long = 1_000_000_000_000_000L
+        const val MAX_NOTE_LENGTH: Int = 500
     }
 }
 
@@ -271,4 +286,39 @@ class ClearAllDataUseCase(
 ) {
     suspend operator fun invoke(uid: String): AppResult<com.hubmoney.app.domain.model.DeleteAllDataResult> =
         transactionRepository.deleteAllUserData(uid)
+}
+
+class DeleteAccountUseCase(
+    private val authRepository: com.hubmoney.app.domain.repository.AuthRepository,
+    private val transactionRepository: TransactionRepository,
+    private val notificationRepository: com.hubmoney.app.domain.repository.NotificationRepository
+) {
+    suspend operator fun invoke(
+        uid: String,
+        password: String? = null,
+        googleIdToken: String? = null,
+        googleAccessToken: String? = null
+    ): AppResult<Unit> {
+        if (password != null) {
+            when (val reauth = authRepository.reauthenticateWithPassword(password)) {
+                is AppResult.Error -> return reauth
+                is AppResult.Success -> Unit
+            }
+        } else if (!googleIdToken.isNullOrBlank()) {
+            when (val reauth = authRepository.reauthenticateWithGoogleTokens(googleIdToken, googleAccessToken)) {
+                is AppResult.Error -> return reauth
+                is AppResult.Success -> Unit
+            }
+        }
+
+        when (val wipe = transactionRepository.deleteUserAccountData(uid)) {
+            is AppResult.Error -> return wipe
+            is AppResult.Success -> Unit
+        }
+
+        notificationRepository.cancelLocalReminder()
+        com.hubmoney.app.core.notifications.clearSentBudgetAlertKeys()
+
+        return authRepository.deleteCurrentUserAccount()
+    }
 }

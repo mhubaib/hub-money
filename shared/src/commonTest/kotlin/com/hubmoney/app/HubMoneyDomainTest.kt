@@ -2,6 +2,7 @@ package com.hubmoney.app
 
 import com.hubmoney.app.core.security.BiometricLockGuard
 import com.hubmoney.app.core.security.shouldMarkPendingRelockOnStop
+import com.hubmoney.app.core.security.shouldRelockAfterSuppressedStop
 import com.hubmoney.app.core.util.AppResult
 import com.hubmoney.app.core.util.IdrFormatter
 import com.hubmoney.app.data.codec.CsvTransactionCodec
@@ -469,6 +470,113 @@ class HubMoneyDomainTest {
         BiometricLockGuard.suppressNextRelock()
         assertTrue(BiometricLockGuard.consumeSuppressOnStop())
         assertTrue(!BiometricLockGuard.consumeSuppressOnStop())
+
+        // Suppressed stop relocks only when elapsed time exceeds grace window
+        assertTrue(!shouldRelockAfterSuppressedStop(true, true, suppressedAtEpochMs = 1_000L, nowEpochMs = 30_000L, maxGraceMs = 60_000L))
+        assertTrue(shouldRelockAfterSuppressedStop(true, true, suppressedAtEpochMs = 1_000L, nowEpochMs = 70_000L, maxGraceMs = 60_000L))
+        assertTrue(!shouldRelockAfterSuppressedStop(false, true, suppressedAtEpochMs = 1_000L, nowEpochMs = 70_000L, maxGraceMs = 60_000L))
+        assertTrue(!shouldRelockAfterSuppressedStop(true, true, suppressedAtEpochMs = null, nowEpochMs = 70_000L, maxGraceMs = 60_000L))
+    }
+
+    @Test
+    fun csvCodec_neutralizesFormulaInjectionAndRoundTripsSafely() {
+        val codec = CsvTransactionCodec()
+        val tz = TimeZone.UTC
+        val ts = LocalDateTime(2027, 1, 2, 10, 30).toInstant(tz).toEpochMilliseconds()
+        val riskyNote = "=SUM(A1:A2)"
+        val tx = Transaction(
+            id = "tx_formula",
+            type = TransactionType.EXPENSE,
+            amountMinor = 25_000L,
+            accountId = cash.id,
+            categoryId = foodCat.id,
+            note = riskyNote,
+            occurredAtEpochMs = ts
+        )
+        val csv = codec.encode(listOf(tx), listOf(cash), listOf(foodCat), emptyList(), tz)
+        assertTrue(csv.contains("'=SUM(A1:A2)"))
+        assertEquals("'+cmd", codec.escapeCsv("+cmd"))
+        assertEquals("'-100", codec.escapeCsv("-100"))
+        assertEquals("'@user", codec.escapeCsv("@user"))
+
+        val decoded = codec.decode(csv, tz)
+        assertTrue(decoded is AppResult.Success)
+        assertEquals(riskyNote, decoded.data.rows.single().note)
+    }
+
+    @Test
+    fun jsonCodec_rejectsInvalidDocumentIdsAndAmountOverflow() {
+        val codec = JsonBackupCodec()
+        val badAccount = cash.copy(id = "bad/id")
+        val badPayload = BackupPayload(
+            schemaVersion = 1,
+            exportedAtEpochMs = 1_000L,
+            accounts = listOf(badAccount)
+        )
+        assertTrue(codec.decodeAndValidate(codec.encode(badPayload)) is AppResult.Error)
+
+        val dotDotPayload = badPayload.copy(accounts = listOf(cash.copy(id = "..")))
+        assertTrue(codec.decodeAndValidate(codec.encode(dotDotPayload)) is AppResult.Error)
+
+        val reservedPayload = badPayload.copy(accounts = listOf(cash.copy(id = "__name__")))
+        assertTrue(codec.decodeAndValidate(codec.encode(reservedPayload)) is AppResult.Error)
+
+        val overflowTx = Transaction(
+            id = "tx_overflow",
+            type = TransactionType.TRANSFER,
+            amountMinor = JsonBackupCodec.MAX_AMOUNT_MINOR,
+            feeMinor = 1L,
+            accountId = cash.id,
+            toAccountId = bank.id,
+            occurredAtEpochMs = 1_000L
+        )
+        val overflowPayload = BackupPayload(
+            schemaVersion = 1,
+            exportedAtEpochMs = 1_000L,
+            accounts = listOf(cash, bank),
+            transactions = listOf(overflowTx)
+        )
+        assertTrue(codec.decodeAndValidate(codec.encode(overflowPayload)) is AppResult.Error)
+    }
+
+    @Test
+    fun saveTransactionUseCase_enforcesAmountAndNoteBounds() = runTest {
+        val txRepo = FakeTransactionRepository()
+        val useCase = SaveTransactionUseCase(txRepo)
+
+        val overAmount = useCase(
+            uid = "u1",
+            previous = null,
+            type = TransactionType.EXPENSE,
+            amountMinor = SaveTransactionUseCase.MAX_AMOUNT_MINOR + 1L,
+            feeMinor = 0L,
+            accountId = cash.id,
+            toAccountId = null,
+            categoryId = foodCat.id,
+            subcategoryId = null,
+            note = "ok",
+            occurredAtEpochMs = 1_000L,
+            categories = listOf(foodCat),
+            subcategories = emptyList()
+        )
+        assertTrue(overAmount is AppResult.Error)
+
+        val overNote = useCase(
+            uid = "u1",
+            previous = null,
+            type = TransactionType.EXPENSE,
+            amountMinor = 10_000L,
+            feeMinor = 0L,
+            accountId = cash.id,
+            toAccountId = null,
+            categoryId = foodCat.id,
+            subcategoryId = null,
+            note = "a".repeat(SaveTransactionUseCase.MAX_NOTE_LENGTH + 1),
+            occurredAtEpochMs = 1_000L,
+            categories = listOf(foodCat),
+            subcategories = emptyList()
+        )
+        assertTrue(overNote is AppResult.Error)
     }
 
     @Test
@@ -810,6 +918,10 @@ class HubMoneyDomainTest {
             categoryRepo?.categories?.clear()
             categoryRepo?.subcategories?.clear()
             return AppResult.Success(res)
+        }
+        override suspend fun deleteUserAccountData(uid: String): AppResult<Unit> {
+            deleteAllUserData(uid)
+            return AppResult.Success(Unit)
         }
     }
 }

@@ -38,3 +38,12 @@ actual fun markBudgetAlertSent(key: String) {
     updated.add(key)
     prefs.edit().putStringSet(KEY_SENT_ALERT_KEYS, updated).apply()
 }
+
+actual fun clearSentBudgetAlertKeys() {
+    val context = AndroidReminderHelper.appContext ?: return
+    context
+        .getSharedPreferences(BUDGET_ALERT_PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .remove(KEY_SENT_ALERT_KEYS)
+        .apply()
+}
